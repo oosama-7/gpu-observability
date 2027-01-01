@@ -1,0 +1,93 @@
+# GPU alert rules for AI workloads.
+#
+# Metric names are the dcgm-exporter 3.x names (the ones the pinned image
+# nvidia/dcgm-exporter:3.3.9-3.6.1 emits). dcgm-exporter 4.x renamed them with
+# unit suffixes (DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_FB_USED_BYTES,
+# DCGM_FI_DEV_BOARD_POWER_WATTS, DCGM_FI_DEV_XID_ERROR); if you upgrade the
+# exporter, update the expressions here and the dashboard in the same change.
+#
+# Each rule carries a one-line rationale in `annotations.rationale`.
+#
+# THIS FILE IS THE DEMO OVERLAY: expressions and thresholds are byte-identical
+# to gpu-alerts.yml; only the `for:` hold times are shortened (15s-20s) so the
+# firing demonstration in scripts/demo-fire-alert.sh finishes in minutes.
+
+groups:
+  - name: gpu-hardware
+    interval: 15s
+    rules:
+      # Rationale: an XID means the driver or the card itself faulted (79 = the
+      # GPU fell off the bus); the workload on that device is already lost, so
+      # this pages instead of waiting for the job to time out.
+      - alert: GpuXidError
+        expr: DCGM_FI_DEV_XID_ERRORS > 0
+        for: 15s
+        labels:
+          severity: critical
+          component: gpu
+        annotations:
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} reported XID {{ $value }}"
+          description: "Last XID on device {{ $labels.gpu }} ({{ $labels.modelName }}) is {{ $value }}. Check dmesg and nvidia-smi -q for the device; expect the pod on it to be dead."
+          rationale: "Hardware/driver fault: the job on that card is already gone, so a human needs to drain the node."
+          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpuxiderror"
+
+      # Rationale: a training step that hits 100% framebuffer dies with an OOM
+      # and loses the step, so warn while there is still room to shrink the
+      # batch, checkpoint, or scale out.
+      - alert: GpuMemoryPressure
+        expr: |
+          DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0.92
+        for: 20s
+        labels:
+          severity: warning
+          component: gpu
+        annotations:
+          summary: "GPU {{ $labels.gpu }} framebuffer at {{ $value | humanizePercentage }}"
+          description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) is above 92% framebuffer use for 2 minutes. Activation spikes or a larger batch will OOM the step."
+          rationale: "OOM kills the training step; 92% leaves room to act before it does."
+          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpumemorypressure"
+
+      # Rationale: above ~85C the card starts pulling clocks back, so throughput
+      # drops without any error being raised anywhere.
+      - alert: GpuThermalThrottle
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 20s
+        labels:
+          severity: warning
+          component: gpu
+        annotations:
+          summary: "GPU {{ $labels.gpu }} at {{ $value }}C on {{ $labels.Hostname }}"
+          description: "Device {{ $labels.gpu }} has been above 85C for 2 minutes. Check airflow and fan state; clocks will be limited and throughput will fall silently."
+          rationale: "Silent throughput loss: the card throttles before it fails, and nothing else in the stack reports it."
+          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gputhermalthrottle"
+
+      # Rationale: an uncorrectable ECC error corrupts data rather than stopping
+      # work, so it is the one GPU signal that can quietly poison a checkpoint.
+      - alert: GpuEccUncorrectable
+        expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: gpu
+        annotations:
+          summary: "New uncorrectable ECC error on GPU {{ $labels.gpu }}"
+          description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) logged {{ $value }} new double-bit errors in the last 10 minutes. Treat recent checkpoints from this node as suspect and drain it."
+          rationale: "Double-bit errors corrupt results silently; the loss is wrong data, not a failed job."
+          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpueccuncorrectable"
+
+  - name: gpu-pipeline-health
+    interval: 15s
+    rules:
+      # Rationale: if the exporter stops answering, every GPU alert above goes
+      # blind, and a dead exporter looks exactly like a healthy idle cluster.
+      - alert: GpuExporterDown
+        expr: up{job="dcgm-exporter"} == 0
+        for: 15s
+        labels:
+          severity: critical
+          component: gpu
+        annotations:
+          summary: "dcgm-exporter scrape failing on {{ $labels.instance }}"
+          description: "Prometheus has failed to scrape the DCGM exporter for over a minute. GPU visibility is lost until it returns."
+          rationale: "Monitoring the monitor: without the exporter every other GPU alert is silently dead."
+          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpuexporterdown"
