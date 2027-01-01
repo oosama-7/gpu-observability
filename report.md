@@ -121,10 +121,13 @@ temperature, power and running processes for multiple devices, and it supports A
 other accelerators as well as NVIDIA. Three things it gives you that a scrape-based stack does not.
 It is live, so you can watch a kernel start and see the effect in the same second. It is per-process,
 so it answers "which process filled this card" without any extra wiring, which is exactly the gap
-described below. And it costs nothing to install on a box you are debugging.
+described below, with one qualification the README states plainly: on Linux it only sees the
+processes of the current user unless it is run as root, so on a shared node the answer is partial
+until you use root or the capabilities route the README describes. And it costs nothing to install
+on a box you are debugging.
 
-Where it stops: it keeps no history, it cannot alert, it does not aggregate across nodes, and it
-needs a terminal on the machine. It reads the same driver counters the exporter reads, so it is not
+Where it stops: it draws short-term charts in its live interface but keeps no durable, queryable
+history, it cannot alert, it does not aggregate across nodes, and it needs a terminal on the machine. It reads the same driver counters the exporter reads, so it is not
 a second opinion, just a different view of the same truth that nobody recorded. That is why it is not
 in the stack: for one machine and one job it is the right tool, and for a fleet at 3am it is not a
 monitoring system.
