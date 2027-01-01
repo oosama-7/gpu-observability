@@ -35,6 +35,7 @@ evidence/                     recorded proof of the firing demonstration
 ## Run it with no GPU (mock)
 
 ```bash
+cp .env.example .env          # set GRAFANA_ADMIN_PASSWORD
 docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d
 open http://localhost:3000/d/gpu-observability   # Grafana, anonymous viewer
 open http://localhost:9090/alerts                # Prometheus
@@ -55,11 +56,12 @@ curl 'http://localhost:9400/control?scenario=resolve'    # back to baseline
 ## Run it on a real GPU host
 
 ```bash
+cp .env.example .env          # set GRAFANA_ADMIN_PASSWORD
 docker compose up -d
 ```
 
 Requirements: NVIDIA driver, NVIDIA Container Toolkit, and `nvidia-smi` working on
-the host. The exporter image is pinned to `nvidia/dcgm-exporter:3.3.9-3.6.1`.
+the host. The exporter image is pinned to `nvidia/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04`.
 
 Metric names change between dcgm-exporter majors. This repo uses the 3.x names
 (`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`,
@@ -80,6 +82,15 @@ It starts the stack natively (binaries in `/tmp/gpuobs/tools`, or set `BIN`), re
 JSON and screenshots under `evidence/`, and stops everything again. `evidence/verify.log`
 is the timestamped transcript.
 
+## Security posture of this compose file
+
+It is a laptop demo, not a deployment: every port is published on `127.0.0.1`
+only, Grafana runs with anonymous Viewer so the dashboard opens without a login,
+and the webhook sink writes alert payloads into `./data/` (gitignored). The
+Grafana admin password comes from `.env` and compose refuses to start without
+it. Put an authenticating proxy in front of Grafana and point Alertmanager at a
+real receiver before this faces a network.
+
 ## What is deliberately not here
 
 - No GPU. No real measurements. No claim of a cold-start or throughput win.
@@ -87,3 +98,5 @@ is the timestamped transcript.
   `nvidia-smi pmon` on a real card).
 - No MIG partition visibility test (needs a MIG-capable card).
 - No Kubernetes/kind deployment; compose only, as the task allowed.
+- The compose files were written and reviewed here but never brought up: this machine has no
+  container runtime. The native run (`scripts/verify-local.sh`) is the part that was executed.
