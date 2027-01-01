@@ -11,11 +11,9 @@ services:
       GPU_COUNT: "2"
     volumes:
       - ./mock-exporter:/app:ro
-    # Compose merges maps but replaces lists, so the base file's device
-    # reservation and cap_add have to be cleared explicitly, not left to an
-    # empty `resources` block.
-    cap_add: []
-    deploy:
-      resources:
-        reservations:
-          devices: []
+    # Compose merges maps and appends sequences, so the base file's device
+    # reservation, capability and counter-file mount have to be cleared with
+    # !reset. An empty list is merged, not applied.
+    cap_add: !reset []
+    volumes: !reset []
+    deploy: !reset {}
