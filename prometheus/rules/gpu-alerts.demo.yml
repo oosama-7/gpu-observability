@@ -1,7 +1,7 @@
 # GPU alert rules for AI workloads.
 #
 # Metric names are the dcgm-exporter 3.x names, which the pinned image
-# nvidia/dcgm-exporter:3.3.9-3.6.1 emits. The rename with unit suffixes
+# nvidia/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04 emits. The rename with unit suffixes
 # (DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_FB_USED_BYTES,
 # DCGM_FI_DEV_BOARD_POWER_WATTS, DCGM_FI_DEV_XID_ERROR) landed in 4.9.0, not at
 # 4.0: the 4.8.4 counter file still uses the old names and 4.9.0 uses the new
