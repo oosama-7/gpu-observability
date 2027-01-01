@@ -71,6 +71,16 @@ counter files rather than trusting memory, and pinned the exporter image to 3.3.
 the dashboard match what the exporter actually emits. An upgrade without updating the rules does not fail loudly; every
 panel goes blank and every alert goes quiet, which looks exactly like a healthy idle cluster.
 
+The same trap runs the other way for the two profiling fields I added. Current DCGM headers define
+`DCGM_FI_PROF_SM_UTIL_RATIO` and `DCGM_FI_PROF_DRAM_UTIL_RATIO` (IDs 1002 and 1005) and keep
+`DCGM_FI_PROF_SM_ACTIVE` and `DCGM_FI_PROF_DRAM_ACTIVE` as deprecated aliases, but the go-dcgm
+revision that the 3.3.9-3.6.1 exporter tag pins (3385e277e49f) only knows the ACTIVE names. A name
+the pinned library does not know does not warn at startup; the collector drops it. So the counter
+file, the mock, the dashboard and this report use the ACTIVE names, which is what that image
+resolves. I read the pinned library's `const.go` and its vendored `dcgm_fields.h` rather than the
+current documentation, and I did not run the image, so the names are chosen for the pinned tag, not
+measured against a live exporter.
+
 ## 4. The metrics that actually tell you something
 
 `nvidia-smi` gives you a snapshot. `nvtop` gives you a live TUI, and it is the right tool when you
@@ -82,11 +92,12 @@ What I would watch, and why:
 
 - **GPU utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one kernel was running on
   the device. It is a busy flag, not SM occupancy. The SM-residency number is
-  `DCGM_FI_PROF_SM_UTIL_RATIO`, a profiling metric that is not in the default counter set. I added it
+  `DCGM_FI_PROF_SM_ACTIVE`, a profiling metric that is not in the default counter set. I added it
   to `dcgm-exporter/counters.csv` and to the mock, and panel 1 shows both lines so the difference is
-  visible rather than described. Busy is not the same as useful: a card can sit
+  visible rather than described. The name is the one the pinned 3.3.9 library resolves; newer DCGM
+  headers call the same field `DCGM_FI_PROF_SM_UTIL_RATIO` and keep the old name as an alias. Busy is not the same as useful: a card can sit
   at 95% and still be slow because every warp is waiting on memory.
-- **DRAM activity** (`DCGM_FI_PROF_DRAM_UTIL_RATIO`) is the other half of that question: the share of
+- **DRAM activity** (`DCGM_FI_PROF_DRAM_ACTIVE`) is the other half of that question: the share of
   cycles the device memory interface was active. It is an activity signal, not a bandwidth figure in
   bytes per second. When that line is pinned and the busy flag is moderate it suggests a memory
   bottleneck, and the next step is to check batching, layout and footprint before adding compute; it
@@ -118,7 +129,7 @@ not going to describe behaviour I have not seen.
 
 `grafana/dashboards/gpu-observability.json`, provisioned from files, nine panels:
 
-1. SM activity per device (`DCGM_FI_PROF_SM_UTIL_RATIO`) against the GPU busy flag
+1. SM activity per device (`DCGM_FI_PROF_SM_ACTIVE`) against the GPU busy flag
    (`DCGM_FI_DEV_GPU_UTIL`), both on one panel because the task asks for SM utilisation and the
    honest answer is that the busy flag is not it
 2. Framebuffer used as a percentage of capacity, with the 92% line drawn where the memory rule fires
@@ -180,20 +191,19 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, 0 firing | 14:09:37 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 14:09:37 | `verify.log` |
-| Rule becomes active (`activeAt` 14:09:42), then firing | 14:09:57 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 14:09:57 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 14:10:02 | `alerts-delivered-xid.jsonl` |
-| Metric returned to baseline, alert cleared | 14:10:28 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 14:28:24 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 14:28:24 | `verify.log` |
+| Rule becomes active (`activeAt` 14:28:27), then firing | 14:28:42 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 14:28:42 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 14:28:47 | `alerts-delivered-xid.jsonl` |
+| Metric returned to baseline, alert cleared | 14:29:27 | `06-alerts-resolved.json` |
 
-So: 5 seconds from the injected fault to the rule being active, 20 seconds to the firing
-notification being observed, 25 seconds to the webhook delivery, and 2 seconds from the metric
+So: 3 seconds from the injected fault to the rule being active, 18 seconds to the firing
+notification being observed, 23 seconds to the webhook delivery, and 16 seconds from the metric
 returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
-groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value; the evaluation
-landed 5s in), then the 15s `for:` window elapses (20s total), and resolution waits for the next
-evaluation, which happened to land 2s after the resolve (it can take up to the full 15s interval).
-Alertmanager adds `group_wait: 5s`.
+groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value; this evaluation
+landed 3s in), then the 15s `for:` window elapses (18s total), and resolution waits for the next
+evaluation (16s here, up to the full 15s interval). Alertmanager adds `group_wait: 5s`.
 
 Two limits on that evidence, stated rather than implied: the committed files record the transition to
 active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
@@ -202,8 +212,8 @@ evidence, because Alertmanager's `group_interval` is 30s and the script stops af
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` becomes active 9 seconds after the exporter stops answering and is
-observed firing 24 seconds after the injection
+`/metrics`, and `GpuExporterDown` becomes active 11 seconds after the exporter stops answering and is
+observed firing 27 seconds after the injection
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
 Screenshots: `evidence/screenshots/grafana-dashboard-firing.png` (XID 79 red on GPU 0, the alerts
