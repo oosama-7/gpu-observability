@@ -11,7 +11,7 @@ demonstrated to actually fire.
 
 I delivered all four, and the fourth one is the part I spent the most time on. An alert that has
 never fired is a guess about a query. So I built a way to drive a GPU into each failure state on
-purpose, watched the rule go from inactive to pending to firing, confirmed the notification left
+purpose, recorded the rule becoming active and then firing, confirmed the notification left
 Prometheus and arrived in Alertmanager, then cleared it and watched it resolve.
 
 ## 2. Read this before the numbers: there is no GPU here
@@ -86,11 +86,12 @@ What I would watch, and why:
   to `dcgm-exporter/counters.csv` and to the mock, and panel 1 shows both lines so the difference is
   visible rather than described. Busy is not the same as useful: a card can sit
   at 95% and still be slow because every warp is waiting on memory.
-- **Memory bandwidth** (`DCGM_FI_PROF_DRAM_UTIL_RATIO`) is the other half of that question: the share
-  of cycles the device memory interface was active. When that line is pinned and the busy flag is
-  moderate, the model is memory-bound and the fix is batching, layout or a smaller footprint, not more
-  compute. `DCGM_FI_DEV_MEM_COPY_UTIL` is a different number: it is copy-engine (DMA) utilisation, not
-  bandwidth, and I do not use it to infer anything.
+- **DRAM activity** (`DCGM_FI_PROF_DRAM_UTIL_RATIO`) is the other half of that question: the share of
+  cycles the device memory interface was active. It is an activity signal, not a bandwidth figure in
+  bytes per second. When that line is pinned and the busy flag is moderate it suggests a memory
+  bottleneck, and the next step is to check batching, layout and footprint before adding compute; it
+  is a lead, not a diagnosis. `DCGM_FI_DEV_MEM_COPY_UTIL` is a different number: copy-engine (DMA)
+  utilisation, not bandwidth, and I do not use it to infer anything.
 - **Framebuffer used versus free** (`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`) predicts the OOM
   before it happens. The percentage matters more than the absolute, because the same 30 GiB is
   comfortable on an 80 GiB card and fatal on a 40 GiB one.
@@ -126,8 +127,8 @@ not going to describe behaviour I have not seen.
 5. Last XID error per device, as a stat panel: green at 0, red above
 6. GPU alerts currently firing, read from Prometheus' own `ALERTS` series, so the panel shows what the
    rules are doing rather than a cached copy
-7. GPU busy flag against DRAM activity on one 0-100 axis, which is the panel that answers "is this
-   card compute-bound or memory-bound"
+7. GPU busy flag against DRAM activity on one 0-100 axis, which flags a possible memory bottleneck
+   when the DRAM line is pinned and the busy flag is moderate
 8. SM clock, where throttling shows up as a step down while utilisation stays flat
 9. Clock throttle reasons (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`), where any sustained non-zero value
    says the clocks are being held down even when temperature looks fine
@@ -179,19 +180,20 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, 0 firing | 13:58:07 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 13:58:07 | `verify.log` |
-| Rule becomes active (`activeAt` 13:58:12), then firing | 13:58:27 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 13:58:27 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 13:58:32 | `alerts-delivered-xid.jsonl` |
-| Metric returned to baseline, alert cleared | 13:59:12 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 14:09:37 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 14:09:37 | `verify.log` |
+| Rule becomes active (`activeAt` 14:09:42), then firing | 14:09:57 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 14:09:57 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 14:10:02 | `alerts-delivered-xid.jsonl` |
+| Metric returned to baseline, alert cleared | 14:10:28 | `06-alerts-resolved.json` |
 
 So: 5 seconds from the injected fault to the rule being active, 20 seconds to the firing
-notification being observed, 25 seconds to the webhook delivery, and 15 seconds from the metric
+notification being observed, 25 seconds to the webhook delivery, and 2 seconds from the metric
 returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
 groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value; the evaluation
 landed 5s in), then the 15s `for:` window elapses (20s total), and resolution waits for the next
-evaluation (15s). Alertmanager adds `group_wait: 5s`.
+evaluation, which happened to land 2s after the resolve (it can take up to the full 15s interval).
+Alertmanager adds `group_wait: 5s`.
 
 Two limits on that evidence, stated rather than implied: the committed files record the transition to
 active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
@@ -200,8 +202,8 @@ evidence, because Alertmanager's `group_interval` is 30s and the script stops af
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` becomes active 9 seconds after the exporter stops answering and is observed firing
-25 seconds after the injection
+`/metrics`, and `GpuExporterDown` becomes active 9 seconds after the exporter stops answering and is
+observed firing 24 seconds after the injection
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
 Screenshots: `evidence/screenshots/grafana-dashboard-firing.png` (XID 79 red on GPU 0, the alerts
