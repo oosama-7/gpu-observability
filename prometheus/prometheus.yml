@@ -1,0 +1,26 @@
+# Prometheus config used by docker compose (service names as targets).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  external_labels:
+    cluster: demo
+    env: gpu-observability
+
+rule_files:
+  - /etc/prometheus/rules/gpu-alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: dcgm-exporter
+    static_configs:
+      - targets: ["dcgm-exporter:9400"]
+        labels:
+          instance: gpu-node-01
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
