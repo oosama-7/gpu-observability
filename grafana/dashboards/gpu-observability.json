@@ -67,7 +67,7 @@
     {
       "type": "timeseries",
       "title": "SM activity per device (profiling) and GPU busy flag",
-      "description": "Top line: DCGM_FI_PROF_SM_UTIL_RATIO, the share of cycles an SM had at least one warp assigned, which is the SM utilisation the task asks for. Bottom line: DCGM_FI_DEV_GPU_UTIL, the busy flag (any kernel active). They are different quantities; the profiling metric needs the profiling fields enabled in the counter file.",
+      "description": "Top line: DCGM_FI_PROF_SM_ACTIVE, the share of cycles an SM had at least one warp assigned, which is the SM utilisation the task asks for. Bottom line: DCGM_FI_DEV_GPU_UTIL, the busy flag (any kernel active). They are different quantities; the profiling metric needs the profiling fields enabled in the counter file.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -85,7 +85,7 @@
             "uid": "prom-uid"
           },
           "editorMode": "code",
-          "expr": "DCGM_FI_PROF_SM_UTIL_RATIO{gpu=~\"$gpu\"}",
+          "expr": "DCGM_FI_PROF_SM_ACTIVE{gpu=~\"$gpu\"}",
           "legendFormat": "SM activity \u00b7 GPU {{gpu}}",
           "refId": "A"
         },
@@ -439,7 +439,7 @@
     {
       "type": "timeseries",
       "title": "GPU busy flag vs DRAM activity",
-      "description": "Two different quantities on the same 0-100 scale. DCGM_FI_DEV_GPU_UTIL is the busy flag: percent of time any kernel was running. DCGM_FI_PROF_DRAM_UTIL_RATIO is the share of cycles the device memory interface was active, multiplied by 100 so both lines share an axis. It is an activity signal, not a bandwidth figure in bytes per second. High DRAM activity with a moderate busy flag suggests a memory bottleneck worth investigating; it does not prove one. Neither line is SM occupancy; that is panel 1. The copy-engine figure (DCGM_FI_DEV_MEM_COPY_UTIL) is a different thing again and is not plotted.",
+      "description": "Two different quantities on the same 0-100 scale. DCGM_FI_DEV_GPU_UTIL is the busy flag: percent of time any kernel was running. DCGM_FI_PROF_DRAM_ACTIVE is the share of cycles the device memory interface was active, multiplied by 100 so both lines share an axis. It is an activity signal, not a bandwidth figure in bytes per second. High DRAM activity with a moderate busy flag suggests a memory bottleneck worth investigating; it does not prove one. Neither line is SM occupancy; that is panel 1. The copy-engine figure (DCGM_FI_DEV_MEM_COPY_UTIL) is a different thing again and is not plotted.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -467,7 +467,7 @@
             "uid": "prom-uid"
           },
           "editorMode": "code",
-          "expr": "DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu=~\"$gpu\"} * 100",
+          "expr": "DCGM_FI_PROF_DRAM_ACTIVE{gpu=~\"$gpu\"} * 100",
           "legendFormat": "DRAM activity \u00b7 GPU {{gpu}}",
           "refId": "B"
         }
