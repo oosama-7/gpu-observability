@@ -1,0 +1,15 @@
+# Overlay for machines with no NVIDIA GPU: swaps dcgm-exporter for a mock that
+# serves the same metric names on the same port from synthetic data.
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d
+services:
+  dcgm-exporter:
+    image: python:3.12-slim
+    container_name: dcgm-exporter
+    command: ["python", "/app/dcgm_mock_exporter.py"]
+    environment:
+      PORT: "9400"
+      GPU_COUNT: "2"
+    volumes:
+      - ./mock-exporter:/app:ro
+    deploy:
+      resources: {}
