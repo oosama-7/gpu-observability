@@ -25,15 +25,18 @@ groups:
           summary: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} reported XID {{ $value }}"
           description: "Last XID on device {{ $labels.gpu }} ({{ $labels.modelName }}) is {{ $value }}. Check dmesg and nvidia-smi -q for the device; expect the pod on it to be dead."
           rationale: "Hardware/driver fault: the job on that card is already gone, so a human needs to drain the node."
-          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpuxiderror"
+          behaviour: "Sticky by design. DCGM reports the last XID seen, so this stays firing until the gauge returns to 0, which happens on a driver reload or node reset. Drain and reset the node; do not expect it to clear on its own."
+          runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gpuxiderror"
 
       # Rationale: a training step that hits 100% framebuffer dies with an OOM
       # and loses the step, so warn while there is still room to shrink the
       # batch, checkpoint, or scale out.
       - alert: GpuMemoryPressure
         expr: |
-          DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0.92
+          (DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0.92)
+          and ((DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0)
         for: 2m
+        keep_firing_for: 5m
         labels:
           severity: warning
           component: gpu
@@ -41,13 +44,14 @@ groups:
           summary: "GPU {{ $labels.gpu }} framebuffer at {{ $value | humanizePercentage }}"
           description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) is above 92% framebuffer use for 2 minutes. Activation spikes or a larger batch will OOM the step."
           rationale: "OOM kills the training step; 92% leaves room to act before it does."
-          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpumemorypressure"
+          runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gpumemorypressure"
 
       # Rationale: above ~85C the card starts pulling clocks back, so throughput
       # drops without any error being raised anywhere.
       - alert: GpuThermalThrottle
         expr: DCGM_FI_DEV_GPU_TEMP > 85
         for: 2m
+        keep_firing_for: 5m
         labels:
           severity: warning
           component: gpu
@@ -55,12 +59,13 @@ groups:
           summary: "GPU {{ $labels.gpu }} at {{ $value }}C on {{ $labels.Hostname }}"
           description: "Device {{ $labels.gpu }} has been above 85C for 2 minutes. Check airflow and fan state; clocks will be limited and throughput will fall silently."
           rationale: "Silent throughput loss: the card throttles before it fails, and nothing else in the stack reports it."
-          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gputhermalthrottle"
+          threshold_note: "85C is a starting point, not a law. Slowdown temperature differs by card; read it from nvidia-smi -q -d TEMPERATURE (GPU Slowdown Temp) and set the threshold per GPU model."
+          runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gputhermalthrottle"
 
       # Rationale: an uncorrectable ECC error corrupts data rather than stopping
       # work, so it is the one GPU signal that can quietly poison a checkpoint.
       - alert: GpuEccUncorrectable
-        expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) > 0
+        expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) >= 1
         for: 0m
         labels:
           severity: critical
@@ -69,7 +74,7 @@ groups:
           summary: "New uncorrectable ECC error on GPU {{ $labels.gpu }}"
           description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) logged {{ $value }} new double-bit errors in the last 10 minutes. Treat recent checkpoints from this node as suspect and drain it."
           rationale: "Double-bit errors corrupt results silently; the loss is wrong data, not a failed job."
-          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpueccuncorrectable"
+          runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gpueccuncorrectable"
 
   - name: gpu-pipeline-health
     interval: 15s
@@ -77,7 +82,9 @@ groups:
       # Rationale: if the exporter stops answering, every GPU alert above goes
       # blind, and a dead exporter looks exactly like a healthy idle cluster.
       - alert: GpuExporterDown
-        expr: up{job="dcgm-exporter"} == 0
+        expr: |
+          (up{job="dcgm-exporter"} == 0)
+          or absent(up{job="dcgm-exporter"})
         for: 1m
         labels:
           severity: critical
@@ -86,4 +93,4 @@ groups:
           summary: "dcgm-exporter scrape failing on {{ $labels.instance }}"
           description: "Prometheus has failed to scrape the DCGM exporter for over a minute. GPU visibility is lost until it returns."
           rationale: "Monitoring the monitor: without the exporter every other GPU alert is silently dead."
-          runbook_url: "https://github.com/osama-shaheen7/gpu-observability/blob/main/docs/runbooks.md#gpuexporterdown"
+          runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gpuexporterdown"
