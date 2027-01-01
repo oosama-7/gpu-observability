@@ -1,0 +1,15 @@
+# Alerts go to the webhook sink so a demonstration can show the alert leaving
+# Prometheus and arriving somewhere else. Swap the receiver for Slack, PagerDuty
+# or Opsgenie in a real deployment.
+route:
+  receiver: webhook-sink
+  group_by: [alertname, gpu, Hostname]
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: webhook-sink
+    webhook_configs:
+      - url: http://webhook-sink:8080/alerts
+        send_resolved: true
