@@ -9,11 +9,10 @@ services:
     environment:
       PORT: "9400"
       GPU_COUNT: "2"
-    volumes:
-      - ./mock-exporter:/app:ro
     # Compose merges maps and appends sequences, so the base file's device
-    # reservation, capability and counter-file mount have to be cleared with
-    # !reset. An empty list is merged, not applied.
+    # reservation, capability and counter-file mount have to be replaced with
+    # !reset. An empty list is merged, not applied. The volumes value is the
+    # mock's own mount, so the reset and the mount live in one key.
     cap_add: !reset []
-    volumes: !reset []
+    volumes: !reset ["./mock-exporter:/app:ro"]
     deploy: !reset {}
