@@ -66,6 +66,7 @@ class Sim:
             self.state[dev["index"]] = {
                 "util": 62.0,
                 "sm_util_ratio": 0.41,
+                "dram_util_ratio": 0.55,
                 "mem_copy_util": 41.0,
                 "fb_used": FB_TOTAL_MIB * 0.46,
                 "power": 190.0,
@@ -115,6 +116,7 @@ class Sim:
                 s["fb_used"] += (FB_TOTAL_MIB * tgt["fb"] - s["fb_used"]) * 0.45
                 s["mem_copy_util"] = max(0.0, s["util"] * 0.7 + jitter(3.0))
                 s["sm_util_ratio"] = min(1.0, max(0.0, (s["util"] / 100.0) * 0.66 + jitter(0.02)))
+                s["dram_util_ratio"] = min(1.0, max(0.0, (s["util"] / 100.0) * 0.85 + jitter(0.03)))
                 s["mem_temp"] = max(0.0, s["temp"] - 13.0 + jitter(0.5))
                 s["mem_clock"] = 1215.0 + jitter(2.0)
                 s["throttle"] = tgt["throttle"]
@@ -163,6 +165,10 @@ class Sim:
         head("DCGM_FI_PROF_SM_UTIL_RATIO", "gauge", "The ratio of cycles an SM has at least 1 warp assigned.")
         for d in DEVICES:
             sample("DCGM_FI_PROF_SM_UTIL_RATIO", d, states[d["index"]]["sm_util_ratio"])
+
+        head("DCGM_FI_PROF_DRAM_UTIL_RATIO", "gauge", "The ratio of cycles the device memory interface is active.")
+        for d in DEVICES:
+            sample("DCGM_FI_PROF_DRAM_UTIL_RATIO", d, states[d["index"]]["dram_util_ratio"])
 
         head("DCGM_FI_DEV_MEM_COPY_UTIL", "gauge", "Memory utilization (in %).")
         for d in DEVICES:
