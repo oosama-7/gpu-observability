@@ -25,9 +25,9 @@ mkdir -p "$EVID/screenshots" "$LOG" /tmp/gpuobs/prom-data /tmp/gpuobs/grafana-da
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*" | tee -a "$EVID/verify.log"; }
 q() { curl -sG "http://127.0.0.1:${PROM_PORT}/api/v1/query" --data-urlencode "query=$1"; }
 firing_count() { curl -s "http://127.0.0.1:${PROM_PORT}/api/v1/alerts" | jq -r '[.data.alerts[]?|select(.state=="firing")]|length' 2>/dev/null || echo 0; }
-EXP="http://127.0.0.1:${EXP_PORT}"
-PROM="http://127.0.0.1:${PROM_PORT}"
-AM="http://127.0.0.1:${AM_PORT}"
+EXP_URL="http://127.0.0.1:${EXP_PORT}"
+PROM_URL="http://127.0.0.1:${PROM_PORT}"
+AM_URL="http://127.0.0.1:${AM_PORT}"
 
 # Make sure nothing from an earlier run is still holding a port.
 for port in 9090 9093 9400 3000 8099; do
@@ -52,7 +52,9 @@ EXP=$!
 "$BIN/alertmanager" --config.file=/tmp/gpuobs/alertmanager.yml --storage.path=/tmp/gpuobs/am-data \
   --web.listen-address=127.0.0.1:${AM_PORT} > "$LOG/alertmanager.log" 2>&1 &
 AM=$!
-SINK_PORT="$SINK_PORT" python3 "$ROOT/scripts/webhook_sink.py" "$EVID/alerts-delivered.jsonl" > "$LOG/sink.log" 2>&1 &
+SINKFILE="$EVID/alerts-delivered-${STAGE}.jsonl"
+rm -f "$SINKFILE"
+SINK_PORT="$SINK_PORT" python3 "$ROOT/scripts/webhook_sink.py" "$SINKFILE" > "$LOG/sink.log" 2>&1 &
 SINK=$!
 "$BIN/prometheus" --config.file=/tmp/gpuobs/prometheus.yml --storage.tsdb.path=/tmp/gpuobs/prom-data \
   --web.listen-address=127.0.0.1:${PROM_PORT} --web.enable-lifecycle > "$LOG/prometheus.log" 2>&1 &
@@ -66,8 +68,8 @@ GF_ANALYTICS_CHECK_FOR_UPDATES=false \
 GRAF=$!
 trap 'kill $EXP $AM $SINK $PROM $GRAF 2>/dev/null' EXIT
 
-for i in $(seq 1 30); do curl -sf ${PROM}/-/ready >/dev/null && break; sleep 1; done
-say "prometheus ready"
+for i in $(seq 1 30); do curl -sf ${PROM_URL}/-/ready >/dev/null && break; sleep 1; done
+say "prometheus ready (port ${PROM_PORT})"
 
 if [ "$STAGE" = "xid" ]; then
   sleep 6
@@ -77,32 +79,32 @@ if [ "$STAGE" = "xid" ]; then
   q 'DCGM_FI_DEV_GPU_UTIL' | jq -c '.data.result[]|{gpu:.metric.gpu,util_pct:.value[1]}' | tee -a "$EVID/verify.log"
   q 'DCGM_FI_DEV_FB_USED/(DCGM_FI_DEV_FB_USED+DCGM_FI_DEV_FB_FREE)' | jq -c '.data.result[]|{gpu:.metric.gpu,fb_frac:.value[1]}' | tee -a "$EVID/verify.log"
   q 'DCGM_FI_DEV_XID_ERRORS' > "$EVID/02-before-xid-metric.json"
-  curl -s '${PROM}/api/v1/targets' > "$EVID/01-prometheus-targets.json"
-  curl -s '${PROM}/api/v1/rules' > "$EVID/03-rules-health.json"
+  curl -s "${PROM_URL}/api/v1/targets" > "$EVID/01-prometheus-targets.json"
+  curl -s "${PROM_URL}/api/v1/rules" > "$EVID/03-rules-health.json"
   jq -c '.data.groups[].rules[]|{alert:.name,health:.health,state:.state}' "$EVID/03-rules-health.json" | tee -a "$EVID/verify.log"
   say "firing before injection: $(firing_count)"
 
   say "=== inject XID 79 on GPU 0 ==="
-  curl -s '${EXP}/control?scenario=xid' | tee -a "$EVID/verify.log"; echo
+  curl -s "${EXP_URL}/control?scenario=xid" | tee -a "$EVID/verify.log"; echo
   START=$(date +%s); FIRED=-1
   for i in $(seq 1 60); do
     if [ "$(firing_count)" -gt 0 ]; then FIRED=$(( $(date +%s) - START )); break; fi
     sleep 1
   done
   say "GpuXidError firing after ${FIRED}s"
-  curl -s '${PROM}/api/v1/alerts' > "$EVID/04-alerts-firing-xid.json"
+  curl -s "${PROM_URL}/api/v1/alerts" > "$EVID/04-alerts-firing-xid.json"
   jq -c '.data.alerts[]|{alert:.labels.alertname,gpu:.labels.gpu,state:.state,activeAt:.activeAt,value:.value}' "$EVID/04-alerts-firing-xid.json" | tee -a "$EVID/verify.log"
 
   AMN=0
   for i in $(seq 1 45); do
-    AMN=$(curl -s '${AM}/api/v2/alerts' | jq -r 'length' 2>/dev/null || echo 0)
+    AMN=$(curl -s "${AM_URL}/api/v2/alerts" | jq -r 'length' 2>/dev/null || echo 0)
     [ "${AMN:-0}" -gt 0 ] && { say "alertmanager holds ${AMN} alert(s)"; break; }
     sleep 1
   done
-  curl -s '${AM}/api/v2/alerts' > "$EVID/05-alertmanager-received.json"
+  curl -s "${AM_URL}/api/v2/alerts" > "$EVID/05-alertmanager-received.json"
   jq -c '.[]|{alert:.labels.alertname,gpu:.labels.gpu,status:.status.state,startsAt:.startsAt}' "$EVID/05-alertmanager-received.json" 2>/dev/null | tee -a "$EVID/verify.log"
-  for i in $(seq 1 30); do [ -s "$EVID/alerts-delivered.jsonl" ] && break; sleep 1; done
-  say "webhook deliveries: $(wc -l < "$EVID/alerts-delivered.jsonl" 2>/dev/null || echo 0)"
+  for i in $(seq 1 30); do [ -s "$SINKFILE" ] && break; sleep 1; done
+  say "webhook deliveries: $(wc -l < "$SINKFILE" 2>/dev/null || echo 0)"
 
   say "=== screenshots ==="
   for i in $(seq 1 40); do curl -sf http://127.0.0.1:${GRAF_PORT}/api/health >/dev/null && break; sleep 1; done
@@ -120,22 +122,22 @@ if [ "$STAGE" = "xid" ]; then
     sleep 1
   done
   say "alert cleared after ${CLEARED}s"
-  curl -s '${PROM}/api/v1/alerts' > "$EVID/06-alerts-resolved.json"
+  curl -s "${PROM_URL}/api/v1/alerts" > "$EVID/06-alerts-resolved.json"
   sleep 3
-  say "webhook deliveries after resolve: $(wc -l < "$EVID/alerts-delivered.jsonl" 2>/dev/null || echo 0)"
+  say "webhook deliveries after resolve: $(wc -l < "$SINKFILE" 2>/dev/null || echo 0)"
 else
   sleep 6
   say "=== exporter stops answering ==="
-  curl -s '${EXP}/control?scenario=down' | tee -a "$EVID/verify.log"; echo
+  curl -s "${EXP_URL}/control?scenario=down" | tee -a "$EVID/verify.log"; echo
   START=$(date +%s); DOWN=-1
   for i in $(seq 1 70); do
-    if curl -s '${PROM}/api/v1/alerts' | jq -e '.data.alerts[]|select(.labels.alertname=="GpuExporterDown" and .state=="firing")' >/dev/null 2>&1; then
+    if curl -s "${PROM_URL}/api/v1/alerts" | jq -e '.data.alerts[]|select(.labels.alertname=="GpuExporterDown" and .state=="firing")' >/dev/null 2>&1; then
       DOWN=$(( $(date +%s) - START )); break
     fi
     sleep 1
   done
   say "GpuExporterDown firing after ${DOWN}s"
-  curl -s '${PROM}/api/v1/alerts' > "$EVID/08-exporter-down-firing.json"
+  curl -s "${PROM_URL}/api/v1/alerts" > "$EVID/08-exporter-down-firing.json"
   jq -c '.data.alerts[]|{alert:.labels.alertname,state:.state,activeAt:.activeAt}' "$EVID/08-exporter-down-firing.json" | tee -a "$EVID/verify.log"
   python3 "$ROOT/scripts/shoot.py" "http://127.0.0.1:${PROM_PORT}/alerts" "$EVID/screenshots/prometheus-alerts-exporter-down.png" 2500 2>&1 | tail -1
   curl -s "http://127.0.0.1:${EXP_PORT}/control?scenario=resolve" >/dev/null
