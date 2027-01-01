@@ -77,7 +77,7 @@ groups:
           component: gpu
         annotations:
           summary: "New uncorrectable ECC error on GPU {{ $labels.gpu }}"
-          description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) logged {{ $value }} new double-bit errors in the last 10 minutes. Treat recent checkpoints from this node as suspect and drain it."
+          description: "Device {{ $labels.gpu }} ({{ $labels.modelName }}) logged new double-bit errors in the last 10 minutes (increase above zero). Treat recent checkpoints from this node as suspect and drain it."
           rationale: "Double-bit errors corrupt results silently; the loss is wrong data, not a failed job."
           runbook_url: "https://github.com/oosama-7/gpu-observability/blob/main/docs/runbooks.md#gpueccuncorrectable"
 
