@@ -19,5 +19,5 @@ DCGM_FI_DEV_ECC_DBE_VOL_TOTAL, counter, Total number of double bit errors that a
 DCGM_FI_DEV_ECC_SBE_VOL_TOTAL, counter, Total number of single bit errors that are correctable.
 DCGM_FI_DEV_PCIE_REPLAY_COUNTER, counter, Total number of PCIe retries.
 DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION, counter, Total energy consumption since boot (in millijoules).
-DCGM_FI_PROF_SM_UTIL_RATIO, gauge, The ratio of cycles an SM has at least 1 warp assigned.
-DCGM_FI_PROF_DRAM_UTIL_RATIO, gauge, The ratio of cycles the device memory interface is active.
+DCGM_FI_PROF_SM_ACTIVE, gauge, The ratio of cycles an SM has at least 1 warp assigned.
+DCGM_FI_PROF_DRAM_ACTIVE, gauge, The ratio of cycles the device memory interface is active.
