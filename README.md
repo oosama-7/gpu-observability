@@ -63,10 +63,16 @@ docker compose up -d
 Requirements: NVIDIA driver, NVIDIA Container Toolkit, and `nvidia-smi` working on
 the host. The exporter image is pinned to `nvidia/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04`.
 
-Metric names change between dcgm-exporter majors. This repo uses the 3.x names
+The counter set is `dcgm-exporter/counters.csv`, mounted into the exporter with `-f`. It is not the
+image default on purpose: the 3.3.9 default file leaves `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL` commented out
+and does not list `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS` or `DCGM_FI_PROF_SM_UTIL_RATIO`, so the ECC
+alert, the throttle panel and the SM-activity line would be dead on a real GPU while the mock kept
+them alive.
+
+Metric names change at dcgm-exporter 4.9.0, not at 4.0. This repo uses the 3.x names
 (`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`,
 `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_XID_ERRORS`, `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`,
-`DCGM_FI_DEV_SM_CLOCK`). dcgm-exporter 4.x renamed them with unit suffixes
+`DCGM_FI_DEV_SM_CLOCK`). 4.9.0 renamed them with unit suffixes
 (`..._UTIL_RATIO`, `..._FB_USED_BYTES`, `..._BOARD_POWER_WATTS`, `DCGM_FI_DEV_XID_ERROR`).
 If you upgrade the exporter, update the rules and the dashboard in the same change or
 every panel goes blank and every alert goes quiet.
