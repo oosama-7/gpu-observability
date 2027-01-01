@@ -1,0 +1,231 @@
+# GPU observability for AI workloads: DCGM, DCGM Exporter, nvtop, Prometheus and Grafana
+
+Glynac DevOps internship, task 2. Mentor: Friendy Tan. Submitted 5 January 2027.
+
+## 1. What I set out to do
+
+The task asked for four things: a markdown report, a working DCGM Exporter + Prometheus + Grafana
+stack (docker-compose or kind), one dashboard showing SM utilisation, GPU memory and power per
+device, and three to five alert rules with a one-line reason each, at least one of them
+demonstrated to actually fire.
+
+I delivered all four, and the fourth one is the part I spent the most time on. An alert that has
+never fired is a guess about a query. So I built a way to drive a GPU into each failure state on
+purpose, watched the rule go from inactive to pending to firing, confirmed the notification left
+Prometheus and arrived in Alertmanager, then cleared it and watched it resolve.
+
+## 2. Read this before the numbers: there is no GPU here
+
+I do not have access to an NVIDIA GPU. `nvidia-smi` is absent and there is no `/dev/nvidia*` on the
+machine I built and tested this on. So:
+
+- Every value in `evidence/` comes from a mock exporter I wrote,
+  `mock-exporter/dcgm_mock_exporter.py`. It serves the same metric names and labels that
+  `dcgm-exporter` 3.x serves (`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`,
+  `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_XID_ERRORS`, ...) from synthetic
+  data, so the pipeline, the dashboard and the rules are real and the values are not.
+- The real path is packaged: `docker compose up -d` runs `nvidia/dcgm-exporter:3.3.9-3.6.1` against
+  a real card with the same Prometheus, Alertmanager and Grafana. I could not execute that here.
+- Nothing in this report is a measurement of a real GPU. Where I quote a number, it is what the
+  mock produced and what the rule did with it.
+
+This is the same discipline as the first task: the honest list of what was not measured is more
+useful than a clean-looking chart that nobody can defend in a review.
+
+## 3. The stack
+
+```
+GPU ──► dcgm-exporter :9400 ──► Prometheus :9090 ──► Alertmanager :9093 ──► webhook receiver
+                                      │
+                                      └──► Grafana :3000 (provisioned dashboard)
+```
+
+| Piece | Why it is there |
+|---|---|
+| `dcgm-exporter` | Reads NVML/DCGM counters and serves them as Prometheus metrics. It is the only piece that must run where the GPU is. |
+| Prometheus | Scrapes every 5s, evaluates the rules every 5s, holds the alert state machine. |
+| Alertmanager | Deduplicates and routes. It is what turns a firing rule into one notification instead of one per scrape. |
+| Grafana | The dashboard, provisioned from files so it is versioned with the stack, not clicked together by hand. |
+| webhook receiver (`scripts/webhook_sink.py`) | Proves delivery. Swap it for Slack, PagerDuty or Opsgenie in a real deployment. |
+| `mock-exporter` | Stands in for `dcgm-exporter` when there is no GPU. Same port, same metric names, synthetic values. |
+
+Run it without a GPU:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d
+```
+
+Run it on a GPU host:
+
+```bash
+docker compose up -d
+```
+
+### A detail that will bite anyone who upgrades
+
+Metric names changed between dcgm-exporter majors. 3.x names are `DCGM_FI_DEV_GPU_UTIL`,
+`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_XID_ERRORS`. In 4.x the same
+counters carry unit suffixes: `DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`,
+`DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_XID_ERROR`. I checked both counter files rather than
+trusting memory, and pinned the exporter image to 3.3.9 so the rules and the dashboard match what
+the exporter actually emits. An upgrade without updating the rules does not fail loudly; every
+panel goes blank and every alert goes quiet, which looks exactly like a healthy idle cluster.
+
+## 4. The metrics that actually tell you something
+
+`nvidia-smi` gives you a snapshot. `nvtop` gives you a live TUI, and it is the right tool when you
+are sitting at the machine watching one job. Neither is a metrics pipeline: neither keeps history,
+neither can alert, and `nvtop` needs a terminal per node. That is why they are not in the stack, and
+why DCGM is: it is the same numbers, exported.
+
+What I would watch, and why:
+
+- **SM utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one warp was resident on
+  an SM. It answers "is the GPU busy", not "is the GPU doing useful work". A card can sit at 95% and
+  still be slow because every warp is waiting on memory.
+- **Memory-pipe utilisation** (`DCGM_FI_DEV_MEM_COPY_UTIL`) is the other half of that question. When
+  the memory pipe is pinned and SM utilisation is moderate, the model is memory-bound and the fix is
+  batching, layout or a smaller footprint, not more compute. The dashboard puts the two on one panel
+  for exactly this comparison.
+- **Framebuffer used versus free** (`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`) predicts the OOM
+  before it happens. The percentage matters more than the absolute, because the same 30 GiB is
+  comfortable on an 80 GiB card and fatal on a 40 GiB one.
+- **Power draw** (`DCGM_FI_DEV_POWER_USAGE`) against the card's limit says whether the workload is
+  power-bound. A card sitting at its limit with falling clocks is throttling, not working harder.
+- **Temperature and throttle reasons** (`DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`)
+  catch the case where throughput drops and nothing logs an error.
+- **XID errors** (`DCGM_FI_DEV_XID_ERRORS`) is the driver telling you the card faulted. XID 79 means
+  it fell off the bus and the job on it is already dead.
+- **ECC double-bit errors** (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`) is the one signal that corrupts data
+  instead of stopping work.
+
+**Per-process accounting** is the gap I could not close here. `dcgm-exporter` can expose per-process
+metrics and `nvidia-smi pmon` shows per-process SM and memory use on a real card, but both need a
+real device. On a shared card, per-device metrics tell you the card is full and not which pod filled
+it, and that is usually the first question someone asks in an incident.
+
+**MIG visibility** is the second gap. On a MIG-partitioned card, DCGM reports per-instance metrics,
+and the dashboards need a `GPU_I_ID` style label to separate instances. I did not test it, and I am
+not going to describe behaviour I have not seen.
+
+## 5. The dashboard
+
+`grafana/dashboards/gpu-observability.json`, provisioned from files, eight panels:
+
+1. SM utilisation per device
+2. Framebuffer used as a percentage of capacity, with the 92% line drawn where the memory rule fires
+3. Power draw per device
+4. GPU temperature, with the 85C line
+5. Last XID error per device, as a stat panel: green at 0, red above
+6. GPU alerts currently firing, read from Prometheus' own `ALERTS` series, so the panel shows what the
+   rules are doing rather than a cached copy
+7. SM utilisation against memory-pipe utilisation on one axis, which is the panel that answers
+   "is this card compute-bound or memory-bound"
+8. SM clock, where throttling shows up as a step down while utilisation stays flat
+
+There is a `gpu` template variable, multi-select, so one dashboard serves a single card and a
+16-GPU node without duplicating panels.
+
+## 6. The alert rules
+
+Five rules in `prometheus/rules/gpu-alerts.yml`, each with a one-line reason in the annotation.
+
+| Alert | Expression | Reason it exists |
+|---|---|---|
+| `GpuXidError` | `DCGM_FI_DEV_XID_ERRORS > 0` for 1m | Hardware or driver fault: the job on that card is already gone, so a human has to drain the node. |
+| `GpuMemoryPressure` | `FB_USED / (FB_USED + FB_FREE) > 0.92` for 2m | An OOM kills the training step; 92% leaves room to act before it does. |
+| `GpuThermalThrottle` | `DCGM_FI_DEV_GPU_TEMP > 85` for 2m | Silent throughput loss: the card throttles before it fails and nothing else reports it. |
+| `GpuEccUncorrectable` | `increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) > 0` | Double-bit errors corrupt results silently; the loss is wrong data, not a failed job. |
+| `GpuExporterDown` | `up{job="dcgm-exporter"} == 0` for 1m | Monitoring the monitor: without the exporter every other GPU alert is silently dead. |
+
+What pages and what does not: `GpuXidError`, `GpuEccUncorrectable` and `GpuExporterDown` are
+`severity: critical` and are worth waking someone for, because in all three cases the damage has
+already happened or the safety net is gone. Memory pressure and thermal throttling are warnings:
+they are actionable during working hours and do not need a phone call at 3am. High SM utilisation
+is deliberately not an alert at all. A busy GPU is the normal state of a training cluster, and
+alerting on it trains people to ignore the channel.
+
+## 7. The firing demonstration
+
+This is the part the mentor said separates a 4 from a 5, so I made it repeatable rather than a
+one-off screenshot. `scripts/verify-local.sh xid` starts the whole stack, records the baseline,
+injects the fault, waits for the alert, records delivery, resolves it, and stops everything.
+`evidence/verify.log` is the timestamped transcript.
+
+What the recorded run shows (2027-01-01, all times UTC):
+
+| Step | Time | Evidence |
+|---|---|---|
+| Baseline: all five rules loaded, health ok, 0 firing | 12:43:01 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 12:43:01 | `verify.log` |
+| Rule enters pending, then firing; `activeAt` 12:43:12 | 12:43:28 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 12:43:28 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 12:43:33 | `alerts-delivered.jsonl` |
+| Metric returned to baseline, alert cleared | 12:44:12 | `06-alerts-resolved.json` |
+
+So: 11 seconds from the injected fault to the rule being active, 27 seconds to the firing
+notification being observed, and 16 seconds from the metric returning to normal to the alert
+clearing. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
+thresholds are byte-identical to the production file.
+
+The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
+`/metrics`, and `GpuExporterDown` goes pending then firing 25 seconds later
+(`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
+
+Screenshots: `evidence/screenshots/grafana-dashboard-firing.png` (XID 79 red on GPU 0, the alerts
+table showing `GpuXidError`, GPU 0 dropping to 0% utilisation and 38W after the fault),
+`prometheus-alerts-firing.png`, `alertmanager-firing.png`.
+
+What I had to fix to get a trustworthy demonstration: my first attempt reused a Prometheus data
+directory from an earlier run, and a ten-minute `increase()` window from that run kept the ECC rule
+firing before I had injected anything. The script now wipes the TSDB and Alertmanager state and uses
+its own ports per run, so a stale process cannot answer in place of the stack it just started. A
+demo you cannot trust is worse than no demo.
+
+## 8. Correlating GPU metrics with request traces
+
+This is the part that makes GPU monitoring useful for an AI service rather than a training cluster.
+Two mechanisms, neither of which I could test end to end here:
+
+- **Exemplars.** Prometheus supports exemplars on histograms and counters. If the inference server
+  attaches the current trace ID as an exemplar on a request-latency metric, Grafana can jump from a
+  latency spike to the exact trace. For GPU metrics the link is indirect: you correlate by time and
+  by pod, not by trace ID, because DCGM has no idea what a trace is.
+- **Shared labels.** The workable bridge is a common label set: `node`, `pod`, `gpu`. If the exporter
+  runs as a DaemonSet with `container` and `pod` labels, and the tracing backend records the same
+  `pod` on spans, then a slow span and a hot GPU can be joined in Grafana or in the trace backend.
+  Without a shared label, "the GPU was hot at 14:03" and "this request was slow at 14:03" are two
+  facts with no join key, which is where most teams stop.
+
+The honest statement: I designed the label set for this (`Hostname`, `gpu`, `modelName` on every
+metric, with room for `pod`/`container`), but I did not connect a tracing backend, so I am not
+claiming a working trace-to-GPU join.
+
+## 9. What I did not measure
+
+- Any real GPU metric. No GPU was available; every value is synthetic.
+- Real dcgm-exporter behaviour. The compose file is written for it and pinned, but the container was
+  never run against a card here.
+- MIG partitioning, per-process accounting, NVLink counters on multi-GPU nodes.
+- Long-run behaviour: retention, cardinality growth over weeks, and how many series a 64-GPU node
+  produces.
+- The kind/Kubernetes variant. The task allowed docker-compose or kind; I did compose.
+
+## 10. What I would do next
+
+1. Run the same stack against one real card for a day, and check the numbers against `nvidia-smi`
+   by hand before trusting any panel.
+2. Add the per-process and MIG labels, which is where the incident questions actually land.
+3. Add a `GpuUtilizationStalled` rule: utilisation pinned near 100% while tokens per second fall is
+   a real AI-workload failure mode that none of my five rules catch.
+4. Wire one real receiver (Slack) and set an inhibition rule so `GpuExporterDown` suppresses the
+   device-level alerts it blinds.
+
+## 11. References
+
+- NVIDIA DCGM Exporter, default counters: https://github.com/NVIDIA/dcgm-exporter/blob/main/etc/default-counters.csv
+  and the 3.3.9 tag's counter file, which is what this repo's metric names match.
+- DCGM Exporter 4.x flag `--use-fake-gpus` / `DCGM_EXPORTER_USE_FAKE_GPUS` ("Accept GPUs that are
+  fake, for testing purposes only"): `pkg/cmd/app.go` in the same repository.
+- Prometheus alerting rules and `ALERTS` series: https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/
+- Grafana file provisioning: https://grafana.com/docs/grafana/latest/administration/provisioning/
