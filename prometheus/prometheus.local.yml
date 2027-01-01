@@ -1,0 +1,29 @@
+# Prometheus config for running the stack natively (no containers), as used for
+# the recorded firing demonstration on a machine with no GPU.
+# The *_TARGET placeholders are filled in by scripts/verify-local.sh so a run can
+# use its own ports and never collide with a stale process.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  external_labels:
+    cluster: demo
+    env: gpu-observability
+
+rule_files:
+  - RULES_GLOB
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["AM_TARGET"]
+
+scrape_configs:
+  - job_name: dcgm-exporter
+    static_configs:
+      - targets: ["EXP_TARGET"]
+        labels:
+          instance: gpu-node-01
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["PROM_TARGET"]
