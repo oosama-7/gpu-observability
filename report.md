@@ -111,8 +111,8 @@ measured against a live exporter.
 ### nvtop: what it shows, and where it stops
 
 `nvidia-smi` gives you a snapshot. `nvtop` gives you a live TUI, and it is the right tool when you
-are sitting at the machine watching one job. Neither is a metrics pipeline: neither keeps history,
-neither can alert, and `nvtop` needs a terminal per node. That is why they are not in the stack, and
+are sitting at the machine watching one job. Neither is a metrics pipeline: neither keeps durable,
+queryable history, neither can alert, and `nvtop` needs a terminal per node. That is why they are not in the stack, and
 why DCGM is: it is the same numbers, exported.
 
 `nvtop` deserves its own paragraph because the brief names it and because it is genuinely useful.
