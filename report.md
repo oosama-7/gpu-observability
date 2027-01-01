@@ -24,7 +24,7 @@ machine I built and tested this on. So:
   `dcgm-exporter` 3.x serves (`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`,
   `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_XID_ERRORS`, ...) from synthetic
   data, so the pipeline, the dashboard and the rules are real and the values are not.
-- The real path is packaged: `docker compose up -d` runs `nvidia/dcgm-exporter:3.3.9-3.6.1` against
+- The real path is packaged: `docker compose up -d` runs `nvidia/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04` against
   a real card with the same Prometheus, Alertmanager and Grafana. I could not execute that here; the compose files were written and reviewed but never brought up, because this machine has no container runtime.
 - Nothing in this report is a measurement of a real GPU. Where I quote a number, it is what the
   mock produced and what the rule did with it.
@@ -67,7 +67,7 @@ Metric names changed once, at 4.9.0. The 3.3.9 and 4.8.4 counter files use `DCGM
 `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_XID_ERRORS`; 4.9.0 replaces them with
 unit-suffixed names (`DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`,
 `DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_XID_ERROR`). I checked the 3.3.9, 4.8.4 and 4.9.0
-counter files rather than trusting memory, and pinned the exporter image to 3.3.9 so the rules and
+counter files rather than trusting memory, and pinned the exporter image to 3.3.9-3.6.1-ubuntu22.04 so the rules and
 the dashboard match what the exporter actually emits. An upgrade without updating the rules does not fail loudly; every
 panel goes blank and every alert goes quiet, which looks exactly like a healthy idle cluster.
 
@@ -86,10 +86,11 @@ What I would watch, and why:
   to `dcgm-exporter/counters.csv` and to the mock, and panel 1 shows both lines so the difference is
   visible rather than described. Busy is not the same as useful: a card can sit
   at 95% and still be slow because every warp is waiting on memory.
-- **Memory-pipe utilisation** (`DCGM_FI_DEV_MEM_COPY_UTIL`) is the other half of that question. When
-  the memory pipe is pinned and SM utilisation is moderate, the model is memory-bound and the fix is
-  batching, layout or a smaller footprint, not more compute. The dashboard puts the two on one panel
-  for exactly this comparison.
+- **Memory bandwidth** (`DCGM_FI_PROF_DRAM_UTIL_RATIO`) is the other half of that question: the share
+  of cycles the device memory interface was active. When that line is pinned and the busy flag is
+  moderate, the model is memory-bound and the fix is batching, layout or a smaller footprint, not more
+  compute. `DCGM_FI_DEV_MEM_COPY_UTIL` is a different number: it is copy-engine (DMA) utilisation, not
+  bandwidth, and I do not use it to infer anything.
 - **Framebuffer used versus free** (`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`) predicts the OOM
   before it happens. The percentage matters more than the absolute, because the same 30 GiB is
   comfortable on an 80 GiB card and fatal on a 40 GiB one.
@@ -178,19 +179,19 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, 0 firing | 13:26:27 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 13:26:27 | `verify.log` |
-| Rule becomes active (`activeAt` 13:26:42), then firing | 13:26:57 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 13:26:57 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 13:27:02 | `alerts-delivered-xid.jsonl` |
-| Metric returned to baseline, alert cleared | 13:27:28 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 13:49:00 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 13:49:00 | `verify.log` |
+| Rule becomes active (`activeAt` 13:49:12), then firing | 13:49:27 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 13:49:28 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 13:49:33 | `alerts-delivered-xid.jsonl` |
+| Metric returned to baseline, alert cleared | 13:50:12 | `06-alerts-resolved.json` |
 
-So: 15 seconds from the injected fault to the rule being active, 30 seconds to the firing
-notification being observed, 35 seconds to the webhook delivery, and 2 seconds from the metric
+So: 12 seconds from the injected fault to the rule being active, 27 seconds to the firing
+notification being observed, 33 seconds to the webhook delivery, and 16 seconds from the metric
 returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
-groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value, 15s observed),
-then the 15s `for:` window elapses (30s total), and resolution happens on the next evaluation (2s
-because the resolve landed just before one). Alertmanager adds `group_wait: 5s`.
+groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value, 12s observed),
+then the 15s `for:` window elapses (27s total), and resolution happens on the next evaluation (16s).
+Alertmanager adds `group_wait: 5s`.
 
 Two limits on that evidence, stated rather than implied: the committed files record the transition to
 active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
@@ -199,7 +200,7 @@ evidence, because Alertmanager's `group_interval` is 30s and the script stops af
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` becomes active 20 seconds after the exporter stops answering and is observed firing
+`/metrics`, and `GpuExporterDown` becomes active 10 seconds after the exporter stops answering and is observed firing
 25 seconds after the injection
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
