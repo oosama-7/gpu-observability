@@ -66,8 +66,8 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "SM utilisation per device",
-      "description": "DCGM_FI_DEV_GPU_UTIL: percent of time at least one kernel ran on the device. High is not automatically good: a card can sit at 95% while the SMs wait on memory.",
+      "title": "GPU utilisation per device (any kernel active)",
+      "description": "DCGM_FI_DEV_GPU_UTIL: percent of time at least one kernel ran on the device. This is the busy flag, not SM occupancy. For cycles with a resident warp use the DCGM profiling metric DCGM_FI_PROF_SM_UTIL_RATIO, which needs profiling enabled and is not emitted by default.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -427,8 +427,8 @@
     },
     {
       "type": "timeseries",
-      "title": "SM utilisation vs memory-pipe utilisation",
-      "description": "Two different quantities. SM utilisation counts cycles with a resident warp; the memory pipe counter shows how hard the framebuffer is being pushed. A memory-bound model shows the second pinned while the first is moderate.",
+      "title": "GPU utilisation vs memory-pipe utilisation",
+      "description": "Two different quantities. GPU utilisation counts time with any kernel active; the memory-pipe counter shows how hard the framebuffer is being pushed. A memory-bound model shows the second pinned while the first is moderate.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -521,6 +521,71 @@
             "fillOpacity": 8,
             "showPoints": "never",
             "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Clock throttle reasons (bitmask)",
+      "description": "DCGM_FI_DEV_CLOCK_THROTTLE_REASONS. 0 means no throttling. Bits map to the usual reasons (power, thermal, sync boost, board limit); any sustained non-zero value means the clocks are being held down.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom-uid"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-uid"
+          },
+          "editorMode": "code",
+          "expr": "DCGM_FI_DEV_CLOCK_THROTTLE_REASONS{gpu=~\"$gpu\"}",
+          "legendFormat": "GPU {{gpu}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
           }
         },
         "overrides": []
