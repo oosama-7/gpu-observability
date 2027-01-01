@@ -162,13 +162,13 @@ class Sim:
         for d in DEVICES:
             sample("DCGM_FI_DEV_GPU_UTIL", d, states[d["index"]]["util"])
 
-        head("DCGM_FI_PROF_SM_UTIL_RATIO", "gauge", "The ratio of cycles an SM has at least 1 warp assigned.")
+        head("DCGM_FI_PROF_SM_ACTIVE", "gauge", "The ratio of cycles an SM has at least 1 warp assigned.")
         for d in DEVICES:
-            sample("DCGM_FI_PROF_SM_UTIL_RATIO", d, states[d["index"]]["sm_util_ratio"])
+            sample("DCGM_FI_PROF_SM_ACTIVE", d, states[d["index"]]["sm_util_ratio"])
 
-        head("DCGM_FI_PROF_DRAM_UTIL_RATIO", "gauge", "The ratio of cycles the device memory interface is active.")
+        head("DCGM_FI_PROF_DRAM_ACTIVE", "gauge", "The ratio of cycles the device memory interface is active.")
         for d in DEVICES:
-            sample("DCGM_FI_PROF_DRAM_UTIL_RATIO", d, states[d["index"]]["dram_util_ratio"])
+            sample("DCGM_FI_PROF_DRAM_ACTIVE", d, states[d["index"]]["dram_util_ratio"])
 
         head("DCGM_FI_DEV_MEM_COPY_UTIL", "gauge", "Memory utilization (in %).")
         for d in DEVICES:
