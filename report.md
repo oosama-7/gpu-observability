@@ -156,20 +156,20 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, health ok, 0 firing | 12:43:01 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 12:43:01 | `verify.log` |
-| Rule enters pending, then firing; `activeAt` 12:43:12 | 12:43:28 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 12:43:28 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 12:43:33 | `alerts-delivered.jsonl` |
-| Metric returned to baseline, alert cleared | 12:44:12 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 13:00:41 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 13:00:41 | `verify.log` |
+| Rule enters pending, then firing; `activeAt` 13:00:57 | 13:01:12 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 13:01:12 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 13:01:18 | `alerts-delivered.jsonl` |
+| Metric returned to baseline, alert cleared | 13:01:57 | `06-alerts-resolved.json` |
 
-So: 11 seconds from the injected fault to the rule being active, 27 seconds to the firing
-notification being observed, and 16 seconds from the metric returning to normal to the alert
+So: 16 seconds from the injected fault to the rule being active, 31 seconds to the firing
+notification being observed, and 15 seconds from the metric returning to normal to the alert
 clearing. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` goes pending then firing 25 seconds later
+`/metrics`, and `GpuExporterDown` goes pending, active after 10 seconds, and observed firing 26 seconds later
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
 Screenshots: `evidence/screenshots/grafana-dashboard-firing.png` (XID 79 red on GPU 0, the alerts
