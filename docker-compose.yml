@@ -8,6 +8,11 @@ services:
     container_name: dcgm-exporter
     ports:
       - "127.0.0.1:9400:9400"
+    volumes:
+      - ./dcgm-exporter/counters.csv:/etc/dcgm-exporter/counters.csv:ro
+    command:
+      - -f
+      - /etc/dcgm-exporter/counters.csv
     cap_add:
       - SYS_ADMIN
     deploy:
