@@ -25,7 +25,7 @@ machine I built and tested this on. So:
   `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_XID_ERRORS`, ...) from synthetic
   data, so the pipeline, the dashboard and the rules are real and the values are not.
 - The real path is packaged: `docker compose up -d` runs `nvidia/dcgm-exporter:3.3.9-3.6.1` against
-  a real card with the same Prometheus, Alertmanager and Grafana. I could not execute that here.
+  a real card with the same Prometheus, Alertmanager and Grafana. I could not execute that here; the compose files were written and reviewed but never brought up, because this machine has no container runtime.
 - Nothing in this report is a measurement of a real GPU. Where I quote a number, it is what the
   mock produced and what the rule did with it.
 
@@ -43,7 +43,7 @@ GPU ──► dcgm-exporter :9400 ──► Prometheus :9090 ──► Alertmana
 | Piece | Why it is there |
 |---|---|
 | `dcgm-exporter` | Reads NVML/DCGM counters and serves them as Prometheus metrics. It is the only piece that must run where the GPU is. |
-| Prometheus | Scrapes every 5s, evaluates the rules every 5s, holds the alert state machine. |
+| Prometheus | Scrapes every 5s, evaluates the rule groups every 15s (their own `interval`), holds the alert state machine. |
 | Alertmanager | Deduplicates and routes. It is what turns a firing rule into one notification instead of one per scrape. |
 | Grafana | The dashboard, provisioned from files so it is versioned with the stack, not clicked together by hand. |
 | webhook receiver (`scripts/webhook_sink.py`) | Proves delivery. Swap it for Slack, PagerDuty or Opsgenie in a real deployment. |
@@ -80,9 +80,11 @@ why DCGM is: it is the same numbers, exported.
 
 What I would watch, and why:
 
-- **SM utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one warp was resident on
-  an SM. It answers "is the GPU busy", not "is the GPU doing useful work". A card can sit at 95% and
-  still be slow because every warp is waiting on memory.
+- **GPU utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one kernel was running on
+  the device. It is a busy flag, not SM occupancy. The SM-residency number is
+  `DCGM_FI_PROF_SM_UTIL_RATIO`, a profiling metric that needs profiling enabled and is not in the
+  default counter set, so it is not on this dashboard. Busy is not the same as useful: a card can sit
+  at 95% and still be slow because every warp is waiting on memory.
 - **Memory-pipe utilisation** (`DCGM_FI_DEV_MEM_COPY_UTIL`) is the other half of that question. When
   the memory pipe is pinned and SM utilisation is moderate, the model is memory-bound and the fix is
   batching, layout or a smaller footprint, not more compute. The dashboard puts the two on one panel
@@ -90,8 +92,9 @@ What I would watch, and why:
 - **Framebuffer used versus free** (`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`) predicts the OOM
   before it happens. The percentage matters more than the absolute, because the same 30 GiB is
   comfortable on an 80 GiB card and fatal on a 40 GiB one.
-- **Power draw** (`DCGM_FI_DEV_POWER_USAGE`) against the card's limit says whether the workload is
-  power-bound. A card sitting at its limit with falling clocks is throttling, not working harder.
+- **Power draw** (`DCGM_FI_DEV_POWER_USAGE`) says whether the workload is power-bound. The card's
+  rated limit is not in the default counter set, so compare against `nvidia-smi -q -d POWER` rather
+  than a panel: a card sitting at its limit with falling clocks is throttling, not working harder.
 - **Temperature and throttle reasons** (`DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`)
   catch the case where throughput drops and nothing logs an error.
 - **XID errors** (`DCGM_FI_DEV_XID_ERRORS`) is the driver telling you the card faulted. XID 79 means
@@ -110,7 +113,7 @@ not going to describe behaviour I have not seen.
 
 ## 5. The dashboard
 
-`grafana/dashboards/gpu-observability.json`, provisioned from files, eight panels:
+`grafana/dashboards/gpu-observability.json`, provisioned from files, nine panels:
 
 1. SM utilisation per device
 2. Framebuffer used as a percentage of capacity, with the 92% line drawn where the memory rule fires
@@ -122,6 +125,8 @@ not going to describe behaviour I have not seen.
 7. SM utilisation against memory-pipe utilisation on one axis, which is the panel that answers
    "is this card compute-bound or memory-bound"
 8. SM clock, where throttling shows up as a step down while utilisation stays flat
+9. Clock throttle reasons (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`), where any sustained non-zero value
+   says the clocks are being held down even when temperature looks fine
 
 There is a `gpu` template variable, multi-select, so one dashboard serves a single card and a
 16-GPU node without duplicating panels.
@@ -133,17 +138,28 @@ Five rules in `prometheus/rules/gpu-alerts.yml`, each with a one-line reason in 
 | Alert | Expression | Reason it exists |
 |---|---|---|
 | `GpuXidError` | `DCGM_FI_DEV_XID_ERRORS > 0` for 1m | Hardware or driver fault: the job on that card is already gone, so a human has to drain the node. |
-| `GpuMemoryPressure` | `FB_USED / (FB_USED + FB_FREE) > 0.92` for 2m | An OOM kills the training step; 92% leaves room to act before it does. |
+| `GpuMemoryPressure` | `FB_USED / (FB_USED + FB_FREE) > 0.92` and the sum above zero, for 2m, held 5m after it clears | An OOM kills the training step; 92% leaves room to act before it does. |
 | `GpuThermalThrottle` | `DCGM_FI_DEV_GPU_TEMP > 85` for 2m | Silent throughput loss: the card throttles before it fails and nothing else reports it. |
-| `GpuEccUncorrectable` | `increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) > 0` | Double-bit errors corrupt results silently; the loss is wrong data, not a failed job. |
-| `GpuExporterDown` | `up{job="dcgm-exporter"} == 0` for 1m | Monitoring the monitor: without the exporter every other GPU alert is silently dead. |
+| `GpuEccUncorrectable` | `increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) >= 1` | Double-bit errors corrupt results silently; the loss is wrong data, not a failed job. |
+| `GpuExporterDown` | `up{job="dcgm-exporter"} == 0` or `absent(up{job="dcgm-exporter"})`, for 1m | Monitoring the monitor: without the exporter every other GPU alert is silently dead, and a target dropped from discovery is just as blind as one returning 500. |
 
 What pages and what does not: `GpuXidError`, `GpuEccUncorrectable` and `GpuExporterDown` are
-`severity: critical` and are worth waking someone for, because in all three cases the damage has
-already happened or the safety net is gone. Memory pressure and thermal throttling are warnings:
+`severity: critical` and are the ones a real deployment would route to a pager, because in all three
+cases the damage has already happened or the safety net is gone. In this repo they route to a local
+webhook sink (`scripts/webhook_sink.py`) instead, which is a stand-in for Slack or PagerDuty, not a
+paging system. Memory pressure and thermal throttling are warnings:
 they are actionable during working hours and do not need a phone call at 3am. High SM utilisation
 is deliberately not an alert at all. A busy GPU is the normal state of a training cluster, and
 alerting on it trains people to ignore the channel.
+
+Two behaviours worth stating rather than discovering at 3am:
+
+- `GpuXidError` is **sticky by design**. DCGM reports the last XID seen, so the gauge stays above zero
+  after the fault; the alert clears when the gauge returns to zero, which happens on a driver reload
+  or node reset. That is why it is a critical, drain-the-node alert and not something to wait out.
+- The two threshold rules carry `keep_firing_for: 5m`, which is the cheap hysteresis: a value that
+  dips below the line for one scrape does not clear the alert and re-page five minutes later. A true
+  two-threshold hysteresis would need a second rule; this was enough for the noise I could see.
 
 ## 7. The firing demonstration
 
@@ -165,7 +181,10 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 So: 16 seconds from the injected fault to the rule being active, 31 seconds to the firing
 notification being observed, and 15 seconds from the metric returning to normal to the alert
-clearing. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
+clearing. Those numbers are explained by the real settings rather than luck: the rule groups evaluate
+every 15s (so up to 15s pass before an evaluation sees the new value, 16s observed), then the 15s
+`for:` window has to elapse (31s total), and resolution happens on the next evaluation after the
+value returns (15s). Alertmanager adds `group_wait: 5s` before it forwards a notification. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
