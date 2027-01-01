@@ -65,7 +65,7 @@ the host. The exporter image is pinned to `nvidia/dcgm-exporter:3.3.9-3.6.1-ubun
 
 The counter set is `dcgm-exporter/counters.csv`, mounted into the exporter with `-f`. It is not the
 image default on purpose: the 3.3.9 default file leaves `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL` commented out
-and does not list `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS` or `DCGM_FI_PROF_SM_UTIL_RATIO`, so the ECC
+and does not list `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS` or `DCGM_FI_PROF_SM_ACTIVE`, so the ECC
 alert, the throttle panel and the SM-activity line would be dead on a real GPU while the mock kept
 them alive.
 
