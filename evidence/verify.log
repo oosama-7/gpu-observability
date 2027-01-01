@@ -1,0 +1,32 @@
+13:00:35Z prometheus ready (port 19090)
+13:00:41Z === baseline (nothing injected) ===
+13:00:41Z environment: Fri Jan  1 13:00:41 UTC 2027 Linux 7.3.4 x86_64 Python 3.10.12 nvidia-smi: absent gpu devices: none 
+{"gpu":"0","util_pct":"61.789"}
+{"gpu":"1","util_pct":"66.959"}
+{"gpu":"0","fb_frac":"0.45999999999999996"}
+{"gpu":"1","fb_frac":"0.487"}
+{"alert":"GpuXidError","health":"unknown","state":"inactive"}
+{"alert":"GpuMemoryPressure","health":"unknown","state":"inactive"}
+{"alert":"GpuThermalThrottle","health":"unknown","state":"inactive"}
+{"alert":"GpuEccUncorrectable","health":"unknown","state":"inactive"}
+{"alert":"GpuExporterDown","health":"ok","state":"inactive"}
+13:00:41Z firing before injection: 0
+13:00:41Z === inject XID 79 on GPU 0 ===
+{"scenario": "xid"}
+13:01:12Z GpuXidError firing after 31s
+{"alert":"GpuXidError","gpu":"0","state":"firing","activeAt":"2027-01-01T13:00:57.203906762Z","value":"7.9e+01"}
+13:01:12Z alertmanager holds 1 alert(s)
+{"alert":"GpuXidError","gpu":"0","status":"active","startsAt":"2027-01-01T13:01:12.203Z"}
+13:01:18Z webhook deliveries: 1
+13:01:18Z === screenshots ===
+13:01:18Z grafana dashboard: GPU observability (DCGM)
+13:01:42Z === resolve XID ===
+13:01:57Z alert cleared after 15s
+13:02:00Z webhook deliveries after resolve: 1
+13:02:00Z === stage xid done ===
+13:02:05Z prometheus ready (port 19090)
+13:02:11Z === exporter stops answering ===
+{"scenario": "down"}
+13:02:37Z GpuExporterDown firing after 26s
+{"alert":"GpuExporterDown","state":"firing","activeAt":"2027-01-01T13:02:21.45445625Z"}
+13:02:41Z === stage down done ===
