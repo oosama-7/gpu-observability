@@ -24,6 +24,7 @@ demo = src.replace(
 demo = demo.replace("for: 1m\n", "for: 15s\n").replace("for: 2m\n", "for: 20s\n")
 demo = demo.replace("keep_firing_for: 5m", "keep_firing_for: 0s")
 demo = demo.replace("for 2 minutes", "for 20 seconds")
+demo = demo.replace("for over a minute", "for over 15 seconds")
 demo = demo.replace("has been above 85C for 2 minutes", "has been above 85C for 20 seconds")
 (ROOT / "prometheus/rules/gpu-alerts.demo.yml").write_text(demo)
 print("wrote prometheus/rules/gpu-alerts.demo.yml")
