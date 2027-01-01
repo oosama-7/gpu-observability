@@ -91,8 +91,10 @@ why DCGM is: it is the same numbers, exported.
 What I would watch, and why:
 
 - **GPU utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one kernel was running on
-  the device. It is a busy flag, not SM occupancy. The SM-residency number is
-  `DCGM_FI_PROF_SM_ACTIVE`, a profiling metric that is not in the default counter set. I added it
+  the device. It is a busy flag, not SM occupancy. The SM activity metric is
+  `DCGM_FI_PROF_SM_ACTIVE`, a profiling metric that is not in the default counter set: the share of
+  cycles an SM had at least one warp assigned. That is activity, not occupancy; occupancy is a
+  different field (`DCGM_FI_PROF_SM_OCCUPANCY`). I added it
   to `dcgm-exporter/counters.csv` and to the mock, and panel 1 shows both lines so the difference is
   visible rather than described. The name is the one the pinned 3.3.9 library resolves; newer DCGM
   headers call the same field `DCGM_FI_PROF_SM_UTIL_RATIO` and keep the old name as an alias. Busy is not the same as useful: a card can sit
