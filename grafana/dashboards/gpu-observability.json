@@ -438,8 +438,8 @@
     },
     {
       "type": "timeseries",
-      "title": "GPU busy flag vs memory-pipe utilisation",
-      "description": "Two different quantities. DCGM_FI_DEV_GPU_UTIL is the busy flag: the share of time any kernel was running. DCGM_FI_DEV_MEM_COPY_UTIL shows how hard the framebuffer is being pushed. Neither is SM occupancy; that is panel 1. A memory-bound model shows the memory line pinned while the busy flag is moderate.",
+      "title": "GPU busy flag vs memory bandwidth",
+      "description": "Two different quantities. DCGM_FI_DEV_GPU_UTIL is the busy flag: the share of time any kernel was running. DCGM_FI_PROF_DRAM_UTIL_RATIO is the share of cycles the device memory interface was active, which is the bandwidth signal. A memory-bound model pins the DRAM line while the busy flag stays moderate. Neither is SM occupancy; that is panel 1. The copy-engine figure (DCGM_FI_DEV_MEM_COPY_UTIL) is a different thing again and is not plotted.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -467,21 +467,22 @@
             "uid": "prom-uid"
           },
           "editorMode": "code",
-          "expr": "DCGM_FI_DEV_MEM_COPY_UTIL{gpu=~\"$gpu\"}",
-          "legendFormat": "Mem-pipe util \u00b7 GPU {{gpu}}",
+          "expr": "DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu=~\"$gpu\"}",
+          "legendFormat": "DRAM activity \u00b7 GPU {{gpu}}",
           "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "percentunit",
           "decimals": 1,
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 8,
             "showPoints": "never",
             "spanNulls": true
-          }
+          },
+          "max": 1
         },
         "overrides": []
       },
@@ -525,7 +526,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
+          "unit": "mhz",
           "decimals": 0,
           "custom": {
             "lineWidth": 2,
