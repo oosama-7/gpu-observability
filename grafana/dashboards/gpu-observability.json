@@ -438,8 +438,8 @@
     },
     {
       "type": "timeseries",
-      "title": "GPU utilisation vs memory-pipe utilisation",
-      "description": "Two different quantities. GPU utilisation counts time with any kernel active; the memory-pipe counter shows how hard the framebuffer is being pushed. A memory-bound model shows the second pinned while the first is moderate.",
+      "title": "GPU busy flag vs memory-pipe utilisation",
+      "description": "Two different quantities. DCGM_FI_DEV_GPU_UTIL is the busy flag: the share of time any kernel was running. DCGM_FI_DEV_MEM_COPY_UTIL shows how hard the framebuffer is being pushed. Neither is SM occupancy; that is panel 1. A memory-bound model shows the memory line pinned while the busy flag is moderate.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -458,7 +458,7 @@
           },
           "editorMode": "code",
           "expr": "DCGM_FI_DEV_GPU_UTIL{gpu=~\"$gpu\"}",
-          "legendFormat": "SM util \u00b7 GPU {{gpu}}",
+          "legendFormat": "GPU busy \u00b7 GPU {{gpu}}",
           "refId": "A"
         },
         {
@@ -551,7 +551,7 @@
     {
       "type": "timeseries",
       "title": "Clock throttle reasons (bitmask)",
-      "description": "DCGM_FI_DEV_CLOCK_THROTTLE_REASONS. 0 means no throttling. Bits map to the usual reasons (power, thermal, sync boost, board limit); any sustained non-zero value means the clocks are being held down.",
+      "description": "DCGM_FI_DEV_CLOCK_THROTTLE_REASONS is a bitmask of the reasons the driver may be limiting clocks. A non-zero value is a signal to look, not proof of a problem: some bits describe normal conditions (for example an idle or application-clocked GPU), while thermal and power bits mean clocks really are being held down. Read the bit, then check temperature and power on the panels above before calling it throttling.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
