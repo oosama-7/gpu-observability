@@ -66,8 +66,8 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "GPU utilisation per device (any kernel active)",
-      "description": "DCGM_FI_DEV_GPU_UTIL: percent of time at least one kernel ran on the device. This is the busy flag, not SM occupancy. For cycles with a resident warp use the DCGM profiling metric DCGM_FI_PROF_SM_UTIL_RATIO, which needs profiling enabled and is not emitted by default.",
+      "title": "SM activity per device (profiling) and GPU busy flag",
+      "description": "Top line: DCGM_FI_PROF_SM_UTIL_RATIO, the share of cycles an SM had at least one warp assigned, which is the SM utilisation the task asks for. Bottom line: DCGM_FI_DEV_GPU_UTIL, the busy flag (any kernel active). They are different quantities; the profiling metric needs the profiling fields enabled in the counter file.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
@@ -85,21 +85,32 @@
             "uid": "prom-uid"
           },
           "editorMode": "code",
-          "expr": "DCGM_FI_DEV_GPU_UTIL{gpu=~\"$gpu\"}",
-          "legendFormat": "GPU {{gpu}} \u00b7 {{modelName}}",
+          "expr": "DCGM_FI_PROF_SM_UTIL_RATIO{gpu=~\"$gpu\"}",
+          "legendFormat": "SM activity \u00b7 GPU {{gpu}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom-uid"
+          },
+          "editorMode": "code",
+          "expr": "DCGM_FI_DEV_GPU_UTIL{gpu=~\"$gpu\"} / 100",
+          "legendFormat": "GPU busy \u00b7 GPU {{gpu}}",
+          "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "percentunit",
           "decimals": 1,
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 8,
             "showPoints": "never",
             "spanNulls": true
-          }
+          },
+          "max": 1
         },
         "overrides": []
       },
