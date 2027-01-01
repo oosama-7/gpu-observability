@@ -1,0 +1,12 @@
+apiVersion: 1
+providers:
+  - name: gpu-observability
+    orgId: 1
+    folder: GPU
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: ${DASHBOARDS_PATH}
+      foldersFromFilesStructure: false
