@@ -126,8 +126,8 @@ not going to describe behaviour I have not seen.
 5. Last XID error per device, as a stat panel: green at 0, red above
 6. GPU alerts currently firing, read from Prometheus' own `ALERTS` series, so the panel shows what the
    rules are doing rather than a cached copy
-7. SM utilisation against memory-pipe utilisation on one axis, which is the panel that answers
-   "is this card compute-bound or memory-bound"
+7. GPU busy flag against DRAM activity on one 0-100 axis, which is the panel that answers "is this
+   card compute-bound or memory-bound"
 8. SM clock, where throttling shows up as a step down while utilisation stays flat
 9. Clock throttle reasons (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`), where any sustained non-zero value
    says the clocks are being held down even when temperature looks fine
@@ -179,19 +179,19 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, 0 firing | 13:49:00 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 13:49:00 | `verify.log` |
-| Rule becomes active (`activeAt` 13:49:12), then firing | 13:49:27 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 13:49:28 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 13:49:33 | `alerts-delivered-xid.jsonl` |
-| Metric returned to baseline, alert cleared | 13:50:12 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 13:58:07 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 13:58:07 | `verify.log` |
+| Rule becomes active (`activeAt` 13:58:12), then firing | 13:58:27 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 13:58:27 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 13:58:32 | `alerts-delivered-xid.jsonl` |
+| Metric returned to baseline, alert cleared | 13:59:12 | `06-alerts-resolved.json` |
 
-So: 12 seconds from the injected fault to the rule being active, 27 seconds to the firing
-notification being observed, 33 seconds to the webhook delivery, and 16 seconds from the metric
+So: 5 seconds from the injected fault to the rule being active, 20 seconds to the firing
+notification being observed, 25 seconds to the webhook delivery, and 15 seconds from the metric
 returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
-groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value, 12s observed),
-then the 15s `for:` window elapses (27s total), and resolution happens on the next evaluation (16s).
-Alertmanager adds `group_wait: 5s`.
+groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value; the evaluation
+landed 5s in), then the 15s `for:` window elapses (20s total), and resolution waits for the next
+evaluation (15s). Alertmanager adds `group_wait: 5s`.
 
 Two limits on that evidence, stated rather than implied: the committed files record the transition to
 active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
@@ -200,7 +200,7 @@ evidence, because Alertmanager's `group_interval` is 30s and the script stops af
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` becomes active 10 seconds after the exporter stops answering and is observed firing
+`/metrics`, and `GpuExporterDown` becomes active 9 seconds after the exporter stops answering and is observed firing
 25 seconds after the injection
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
