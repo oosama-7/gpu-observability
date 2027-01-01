@@ -1,0 +1,12 @@
+route:
+  receiver: webhook-sink
+  group_by: [alertname, gpu, Hostname]
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: webhook-sink
+    webhook_configs:
+      - url: SINK_URL
+        send_resolved: true
