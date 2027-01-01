@@ -146,20 +146,22 @@ Five rules in `prometheus/rules/gpu-alerts.yml`, each with a one-line reason in 
 | `GpuEccUncorrectable` | `increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) >= 1` | Double-bit errors corrupt results silently; the loss is wrong data, not a failed job. |
 | `GpuExporterDown` | `up{job="dcgm-exporter"} == 0` or `absent(up{job="dcgm-exporter"})`, for 1m | Monitoring the monitor: without the exporter every other GPU alert is silently dead, and a target dropped from discovery is just as blind as one returning 500. |
 
-What pages and what does not: `GpuXidError`, `GpuEccUncorrectable` and `GpuExporterDown` are
-`severity: critical` and are the ones a real deployment would route to a pager, because in all three
-cases the damage has already happened or the safety net is gone. In this repo they route to a local
-webhook sink (`scripts/webhook_sink.py`) instead, which is a stand-in for Slack or PagerDuty, not a
-paging system. Memory pressure and thermal throttling are warnings:
-they are actionable during working hours and do not need a phone call at 3am. High SM utilisation
-is deliberately not an alert at all. A busy GPU is the normal state of a training cluster, and
-alerting on it trains people to ignore the channel.
+What pages and what does not: `GpuEccUncorrectable` and `GpuExporterDown` are
+`severity: critical` and are the two a real deployment would route to a pager, because in both
+cases the damage has already happened or the safety net is gone. `GpuXidError` is `warning` on
+purpose: most XIDs are application or context errors, so promoting the device-fault subset is a
+per-site decision, not a default. In this repo the alerts route to a local webhook sink
+(`scripts/webhook_sink.py`), which is a stand-in for Slack or PagerDuty, not a paging system.
+Memory pressure and thermal throttling are warnings: actionable during working hours, no phone
+call at 3am. High GPU utilisation is deliberately not an alert at all: a busy GPU is the normal
+state of a training cluster, and alerting on it trains people to ignore the channel.
 
 Two behaviours worth stating rather than discovering at 3am:
 
 - `GpuXidError` is **sticky by design**. DCGM reports the last XID seen, so the gauge stays above zero
   after the fault; the alert clears when the gauge returns to zero, which happens on a driver reload
-  or node reset. That is why it is a critical, drain-the-node alert and not something to wait out.
+  or node reset. That is why it is worth acting on rather than waiting out, and why a site that pages
+on it should route the device-fault codes (48, 62, 63, 64, 74, 79, 94, 95, 119) separately.
 - The two threshold rules carry `keep_firing_for: 5m`, which is the cheap hysteresis: a value that
   dips below the line for one scrape does not clear the alert and re-page five minutes later. A true
   two-threshold hysteresis would need a second rule; this was enough for the noise I could see.
