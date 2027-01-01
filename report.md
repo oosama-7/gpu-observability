@@ -267,10 +267,20 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 So: 3 seconds from the injected fault to the rule being active, 18 seconds to the firing
 notification being observed, 23 seconds to the webhook delivery, and 16 seconds from the metric
-returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
-groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value; this evaluation
-landed 3s in), then the 15s `for:` window elapses (18s total), and resolution waits for the next
-evaluation (16s here, up to the full 15s interval). Alertmanager adds `group_wait: 5s`.
+returning to normal to the alert clearing. Those numbers come from the settings, not luck: the
+exporter is scraped every 5s and the rule groups evaluate every 15s, so up to about 20s can pass
+before an evaluation sees the new value (this run's evaluation landed 3s in), then the 15s `for:`
+window elapses (18s total), and resolution waits for the next evaluation (16s here, up to the full
+15s interval). Alertmanager adds `group_wait: 5s`.
+
+The phase is not fixed, and that is worth stating rather than hiding. I cloned the repo fresh from
+GitHub into an empty directory and ran the same script from that clone alone: the same rules fired on
+the same condition, but the evaluation landed 19s in and the firing notification was observed at 34s
+instead of 18s. The difference is entirely the position of the injection inside the scrape and
+evaluation cycle, not a difference in behaviour. Everything else reproduced: the same five rules
+loaded, XID 79 came back with the same value, Alertmanager took the alert, the webhook delivered it,
+and the clear followed the same way. So read the timings above as one sample of a range whose floor
+is the 15s hold time and whose ceiling is about 20s of scrape plus evaluation plus the hold.
 
 Two limits on that evidence, stated rather than implied: the committed files record the transition to
 active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
