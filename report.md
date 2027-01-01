@@ -182,7 +182,7 @@ What the recorded run shows (2027-01-01, all times UTC):
 | Inject XID 79 on GPU 0 into the exporter | 13:26:27 | `verify.log` |
 | Rule becomes active (`activeAt` 13:26:42), then firing | 13:26:57 | `04-alerts-firing-xid.json` |
 | Alertmanager holds the alert | 13:26:57 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 13:27:02 | `alerts-delivered.jsonl` |
+| Webhook receiver records the delivery | 13:27:02 | `alerts-delivered-xid.jsonl` |
 | Metric returned to baseline, alert cleared | 13:27:28 | `06-alerts-resolved.json` |
 
 So: 15 seconds from the injected fault to the rule being active, 30 seconds to the firing
