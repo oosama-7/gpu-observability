@@ -63,12 +63,12 @@ docker compose up -d
 
 ### A detail that will bite anyone who upgrades
 
-Metric names changed between dcgm-exporter majors. 3.x names are `DCGM_FI_DEV_GPU_UTIL`,
-`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_XID_ERRORS`. In 4.x the same
-counters carry unit suffixes: `DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`,
-`DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_XID_ERROR`. I checked both counter files rather than
-trusting memory, and pinned the exporter image to 3.3.9 so the rules and the dashboard match what
-the exporter actually emits. An upgrade without updating the rules does not fail loudly; every
+Metric names changed once, at 4.9.0. The 3.3.9 and 4.8.4 counter files use `DCGM_FI_DEV_GPU_UTIL`,
+`DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_XID_ERRORS`; 4.9.0 replaces them with
+unit-suffixed names (`DCGM_FI_DEV_GPU_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`,
+`DCGM_FI_DEV_BOARD_POWER_WATTS`, `DCGM_FI_DEV_XID_ERROR`). I checked the 3.3.9, 4.8.4 and 4.9.0
+counter files rather than trusting memory, and pinned the exporter image to 3.3.9 so the rules and
+the dashboard match what the exporter actually emits. An upgrade without updating the rules does not fail loudly; every
 panel goes blank and every alert goes quiet, which looks exactly like a healthy idle cluster.
 
 ## 4. The metrics that actually tell you something
@@ -82,8 +82,9 @@ What I would watch, and why:
 
 - **GPU utilisation** (`DCGM_FI_DEV_GPU_UTIL`) is the share of time at least one kernel was running on
   the device. It is a busy flag, not SM occupancy. The SM-residency number is
-  `DCGM_FI_PROF_SM_UTIL_RATIO`, a profiling metric that needs profiling enabled and is not in the
-  default counter set, so it is not on this dashboard. Busy is not the same as useful: a card can sit
+  `DCGM_FI_PROF_SM_UTIL_RATIO`, a profiling metric that is not in the default counter set. I added it
+  to `dcgm-exporter/counters.csv` and to the mock, and panel 1 shows both lines so the difference is
+  visible rather than described. Busy is not the same as useful: a card can sit
   at 95% and still be slow because every warp is waiting on memory.
 - **Memory-pipe utilisation** (`DCGM_FI_DEV_MEM_COPY_UTIL`) is the other half of that question. When
   the memory pipe is pinned and SM utilisation is moderate, the model is memory-bound and the fix is
@@ -115,7 +116,9 @@ not going to describe behaviour I have not seen.
 
 `grafana/dashboards/gpu-observability.json`, provisioned from files, nine panels:
 
-1. SM utilisation per device
+1. SM activity per device (`DCGM_FI_PROF_SM_UTIL_RATIO`) against the GPU busy flag
+   (`DCGM_FI_DEV_GPU_UTIL`), both on one panel because the task asks for SM utilisation and the
+   honest answer is that the busy flag is not it
 2. Framebuffer used as a percentage of capacity, with the 92% line drawn where the memory rule fires
 3. Power draw per device
 4. GPU temperature, with the 85C line
@@ -137,7 +140,7 @@ Five rules in `prometheus/rules/gpu-alerts.yml`, each with a one-line reason in 
 
 | Alert | Expression | Reason it exists |
 |---|---|---|
-| `GpuXidError` | `DCGM_FI_DEV_XID_ERRORS > 0` for 1m | Hardware or driver fault: the job on that card is already gone, so a human has to drain the node. |
+| `GpuXidError` | `DCGM_FI_DEV_XID_ERRORS > 0` for 1m, severity warning | Any XID is worth a look, but only device-fault codes (48, 62, 63, 64, 74, 79, 94, 95, 119) justify a drain; application codes like 13 and 31 usually do not, so this warns and the fatal subset should be promoted where you page. |
 | `GpuMemoryPressure` | `FB_USED / (FB_USED + FB_FREE) > 0.92` and the sum above zero, for 2m, held 5m after it clears | An OOM kills the training step; 92% leaves room to act before it does. |
 | `GpuThermalThrottle` | `DCGM_FI_DEV_GPU_TEMP > 85` for 2m | Silent throughput loss: the card throttles before it fails and nothing else reports it. |
 | `GpuEccUncorrectable` | `increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) >= 1` | Double-bit errors corrupt results silently; the loss is wrong data, not a failed job. |
@@ -164,7 +167,8 @@ Two behaviours worth stating rather than discovering at 3am:
 ## 7. The firing demonstration
 
 This is the part the mentor said separates a 4 from a 5, so I made it repeatable rather than a
-one-off screenshot. `scripts/verify-local.sh xid` starts the whole stack, records the baseline,
+one-off screenshot. `scripts/verify-local.sh xid` starts the whole stack as native processes (Prometheus, Alertmanager,
+Grafana and the mock exporter as binaries, no containers), records the baseline,
 injects the fault, waits for the alert, records delivery, resolves it, and stops everything.
 `evidence/verify.log` is the timestamped transcript.
 
@@ -172,23 +176,29 @@ What the recorded run shows (2027-01-01, all times UTC):
 
 | Step | Time | Evidence |
 |---|---|---|
-| Baseline: all five rules loaded, 0 firing | 13:00:41 | `03-rules-health.json`, `02-before-xid-metric.json` |
-| Inject XID 79 on GPU 0 into the exporter | 13:00:41 | `verify.log` |
-| Rule enters pending, then firing; `activeAt` 13:00:57 | 13:01:12 | `04-alerts-firing-xid.json` |
-| Alertmanager holds the alert | 13:01:12 | `05-alertmanager-received.json` |
-| Webhook receiver records the delivery | 13:01:18 | `alerts-delivered.jsonl` |
-| Metric returned to baseline, alert cleared | 13:01:57 | `06-alerts-resolved.json` |
+| Baseline: all five rules loaded, 0 firing | 13:26:27 | `03-rules-health.json`, `02-before-xid-metric.json` |
+| Inject XID 79 on GPU 0 into the exporter | 13:26:27 | `verify.log` |
+| Rule becomes active (`activeAt` 13:26:42), then firing | 13:26:57 | `04-alerts-firing-xid.json` |
+| Alertmanager holds the alert | 13:26:57 | `05-alertmanager-received.json` |
+| Webhook receiver records the delivery | 13:27:02 | `alerts-delivered.jsonl` |
+| Metric returned to baseline, alert cleared | 13:27:28 | `06-alerts-resolved.json` |
 
-So: 16 seconds from the injected fault to the rule being active, 31 seconds to the firing
-notification being observed, and 15 seconds from the metric returning to normal to the alert
-clearing. Those numbers are explained by the real settings rather than luck: the rule groups evaluate
-every 15s (so up to 15s pass before an evaluation sees the new value, 16s observed), then the 15s
-`for:` window has to elapse (31s total), and resolution happens on the next evaluation after the
-value returns (15s). Alertmanager adds `group_wait: 5s` before it forwards a notification. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
+So: 15 seconds from the injected fault to the rule being active, 30 seconds to the firing
+notification being observed, 35 seconds to the webhook delivery, and 2 seconds from the metric
+returning to normal to the alert clearing. Those numbers come from the settings, not luck: the rule
+groups evaluate every 15s (so up to 15s pass before an evaluation sees the new value, 15s observed),
+then the 15s `for:` window elapses (30s total), and resolution happens on the next evaluation (2s
+because the resolve landed just before one). Alertmanager adds `group_wait: 5s`.
+
+Two limits on that evidence, stated rather than implied: the committed files record the transition to
+active and to firing and the clear, but not a separate "pending" snapshot; and only the firing
+notification reached the webhook sink inside the run. The resolved notification is not in the
+evidence, because Alertmanager's `group_interval` is 30s and the script stops after the clear. The demo overlay shortens the hold time (`for: 15s` instead of 1m); the expressions and
 thresholds are byte-identical to the production file.
 
 The exporter-down rule was demonstrated the same way in a separate run: the mock stops answering
-`/metrics`, and `GpuExporterDown` goes pending, active after 10 seconds, and observed firing 26 seconds later
+`/metrics`, and `GpuExporterDown` becomes active 20 seconds after the exporter stops answering and is observed firing
+25 seconds after the injection
 (`08-exporter-down-firing.json`, `screenshots/prometheus-alerts-exporter-down.png`).
 
 Screenshots: `evidence/screenshots/grafana-dashboard-firing.png` (XID 79 red on GPU 0, the alerts
@@ -216,9 +226,9 @@ Two mechanisms, neither of which I could test end to end here:
   Without a shared label, "the GPU was hot at 14:03" and "this request was slow at 14:03" are two
   facts with no join key, which is where most teams stop.
 
-The honest statement: I designed the label set for this (`Hostname`, `gpu`, `modelName` on every
-metric, with room for `pod`/`container`), but I did not connect a tracing backend, so I am not
-claiming a working trace-to-GPU join.
+The honest statement: those labels (`Hostname`, `gpu`, `modelName`, `container`) are the exporter's
+own, not a set I designed; the join is possible because both sides can carry `pod`, but I did not
+connect a tracing backend, so I am not claiming a working trace-to-GPU join.
 
 ## 9. What I did not measure
 
