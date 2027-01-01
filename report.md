@@ -1,6 +1,6 @@
 # GPU observability for AI workloads: DCGM, DCGM Exporter, nvtop, Prometheus and Grafana
 
-Glynac DevOps internship, task 2. Mentor: Friendy Tan. Submitted 5 January 2027.
+Glynac DevOps internship, task 2. Mentor: Friendy Tan. Target submission 5 January 2027.
 
 ## 1. What I set out to do
 
