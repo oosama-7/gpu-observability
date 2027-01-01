@@ -438,8 +438,8 @@
     },
     {
       "type": "timeseries",
-      "title": "GPU busy flag vs memory bandwidth",
-      "description": "Two different quantities on the same 0-100 scale. DCGM_FI_DEV_GPU_UTIL is the busy flag: percent of time any kernel was running. DCGM_FI_PROF_DRAM_UTIL_RATIO is the share of cycles the device memory interface was active, multiplied by 100 here so both lines share an axis. A memory-bound model pins the DRAM line while the busy flag stays moderate. Neither is SM occupancy; that is panel 1. The copy-engine figure (DCGM_FI_DEV_MEM_COPY_UTIL) is a different thing again and is not plotted.",
+      "title": "GPU busy flag vs DRAM activity",
+      "description": "Two different quantities on the same 0-100 scale. DCGM_FI_DEV_GPU_UTIL is the busy flag: percent of time any kernel was running. DCGM_FI_PROF_DRAM_UTIL_RATIO is the share of cycles the device memory interface was active, multiplied by 100 so both lines share an axis. It is an activity signal, not a bandwidth figure in bytes per second. High DRAM activity with a moderate busy flag suggests a memory bottleneck worth investigating; it does not prove one. Neither line is SM occupancy; that is panel 1. The copy-engine figure (DCGM_FI_DEV_MEM_COPY_UTIL) is a different thing again and is not plotted.",
       "datasource": {
         "type": "prometheus",
         "uid": "prom-uid"
